@@ -91,6 +91,12 @@ On top of plain sync, this fork can host friends on the same Supabase project wi
 
 Each signed-in user then finds **Connect Muse** on the same screen:
 
+| In the app: generate a key, copy the prompt | In Muse: paste it and get checked on |
+|:---:|:---:|
+| <img src="docs/screenshots/11-connect-claude.svg" width="300" alt="Connect Muse section with read key and copyable prompt"> | <img src="docs/screenshots/12-muse-chat.svg" width="300" alt="Muse chat confirming the Gymus connection and accountability checks"> |
+| The prompt is fully visible before you send it and contains no key. | Muse reads your programme, then checks in the morning after each training day. |
+
+
 - **Generate key** creates a personal read-only key. Only its SHA-256 hash is stored; the key itself is shown once and can be rotated or revoked at any time.
 - Below it, a **visible prompt** can be copied and pasted to the user's Muse. The prompt contains no key and nothing secret — it tells Muse to open a dedicated chat, ask for the key through a secure card (never in chat), connect to `GET /functions/v1/gymus-summary` with the key in the `x-api-key` header, test the connection, and offer next-day training checks plus a weekly summary.
 - The endpoint resolves the key to its owner and returns only that user's summary: programme and session names, current cycle, and the last 28 days of workouts (date, duration, sets, weights/reps/RPE, notes and check-in answers). There is no write path.

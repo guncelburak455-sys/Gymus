@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="390" height="700" viewBox="0 0 390 700" font-family="Inter, -apple-system, Segoe UI, Roboto, sans-serif"><rect width="390" height="700" fill="#f7f4ee"/>
+<text x="28" y="44" font-size="24" fill="#262420" font-weight="700" text-anchor="start">Backup</text>
+<text x="28" y="72" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">Save a backup file to keep your data safe</text>
+<text x="28" y="91" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">or move it to another phone.</text>
+<rect x="28" y="112" width="334" height="58" rx="12" fill="#fff" stroke="#e2dcd0"/>
+<text x="44" y="138" font-size="15" fill="#262420" font-weight="700" text-anchor="start">Restore from backup</text>
+<text x="44" y="158" font-size="12" fill="#6e6a62" font-weight="400" text-anchor="start">Load a Gymus backup file</text>
+<text x="28" y="214" font-size="20" fill="#262420" font-weight="700" text-anchor="start">Cloud sync</text>
+<text x="28" y="238" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">Signed in. Last synced just now.</text>
+<rect x="28" y="254" width="110" height="38" rx="11" fill="#262420" stroke="none"/>
+<text x="83.0" y="278" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">Sync now</text>
+<rect x="150" y="254" width="100" height="38" rx="11" fill="#f7f4ee" stroke="#e2dcd0"/>
+<text x="200.0" y="278" font-size="14" fill="#262420" font-weight="700" text-anchor="middle">Sign out</text>
+<text x="28" y="338" font-size="20" fill="#262420" font-weight="700" text-anchor="start">Connect Muse</text>
+<text x="28" y="364" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">Give your Muse a read-only key so it can</text>
+<text x="28" y="383" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">check your training and keep you accountable.</text>
+<text x="28" y="402" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">It can read your workout summary, never</text>
+<text x="28" y="421" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">change anything. A key is active.</text>
+<rect x="28" y="452" width="334" height="38" rx="10" fill="#fff" stroke="#e2dcd0"/>
+<text x="42" y="476" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">gymus_••••••••••••••••</text>
+<rect x="280" y="458" width="70" height="26" rx="8" fill="#eef2ec"/>
+<text x="315" y="476" font-size="13" fill="#3e543e" font-weight="700" text-anchor="middle">Copy</text>
+<rect x="28" y="502" width="170" height="38" rx="11" fill="#5e7a5e" stroke="none"/>
+<text x="113.0" y="526" font-size="14" fill="#fff" font-weight="700" text-anchor="middle">Generate new key</text>
+<rect x="210" y="502" width="92" height="38" rx="11" fill="#f7f4ee" stroke="#e2dcd0"/>
+<text x="256.0" y="526" font-size="14" fill="#262420" font-weight="700" text-anchor="middle">Revoke</text>
+<text x="28" y="570" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">Then copy this prompt and paste it to your</text>
+<text x="28" y="589" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">Muse. It contains no key and nothing secret</text>
+<text x="28" y="608" font-size="13" fill="#6e6a62" font-weight="400" text-anchor="start">— read it before you send it.</text>
+<rect x="28" y="632" width="334" height="44" rx="10" fill="#fff" stroke="#e2dcd0"/>
+<text x="42" y="652" font-size="12" fill="#6e6a62" font-weight="400" text-anchor="start">Merhaba Muse, Gymus antrenman takibimi</text>
+<text x="42" y="669" font-size="12" fill="#6e6a62" font-weight="400" text-anchor="start">sana bağlamak istiyorum. 1) &quot;Gymus…</text></svg>
