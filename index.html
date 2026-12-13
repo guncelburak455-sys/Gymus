@@ -866,6 +866,10 @@
       color: #fff; font-weight: 700; font-size: 17px; margin-bottom: 22px;
       animation: welcome-pulse 1.6s ease-in-out infinite;
     }
+    .welcome-overlay > .welcome-skip {
+      position: absolute; z-index: 2;
+      top: max(14px, env(safe-area-inset-top)); right: 16px;
+    }
     .welcome-skip {
       position: absolute; top: max(18px, env(safe-area-inset-top)); right: 20px;
       background: none; border: none; color: rgba(255,255,255,.55);

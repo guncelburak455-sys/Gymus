@@ -67,7 +67,18 @@ export const WelcomeTrailer = {
             autoplay: 1, mute: 1, controls: 0, modestbranding: 1,
             playsinline: 1, rel: 0, loop: 1, playlist: VIDEO_ID,
           },
-          events: { onReady: e => { e.target.mute(); e.target.playVideo(); } },
+          events: {
+            onReady: e => {
+              e.target.mute();
+              try { e.target.setPlaybackQuality('hd1080'); } catch { /* ignore */ }
+              e.target.playVideo();
+            },
+            onPlaybackQualityChange: e => {
+              if (!['hd1080', 'hd720'].includes(e.data)) {
+                try { player?.setPlaybackQuality('hd1080'); } catch { /* ignore */ }
+              }
+            },
+          },
         });
       };
       if (window.YT?.Player) mount();
@@ -83,7 +94,7 @@ export const WelcomeTrailer = {
     async function start() {
       started.value = true;
       try { navigator.vibrate?.(30); } catch { /* ignore */ }
-      try { player?.seekTo(0, true); player?.playVideo(); } catch { /* ignore */ }
+      try { player?.setPlaybackQuality('hd1080'); player?.seekTo(0, true); player?.playVideo(); } catch { /* ignore */ }
       try {
         audio = new Audio(SONG_URL);
         audio.volume = 1;
