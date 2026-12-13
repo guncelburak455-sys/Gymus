@@ -42,3 +42,10 @@ create policy "rsvps update own" on public.gymus_event_rsvps for update to authe
 drop policy if exists "rsvps delete own" on public.gymus_event_rsvps;
 create policy "rsvps delete own" on public.gymus_event_rsvps for delete to authenticated
   using (user_id = auth.uid());
+
+-- One push per event, enforced by primary key (server-only table).
+create table if not exists public.gymus_event_push_log (
+  event_id uuid primary key references public.gymus_events(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table public.gymus_event_push_log enable row level security;

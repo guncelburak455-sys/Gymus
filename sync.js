@@ -1090,14 +1090,18 @@ export async function createEvent({ displayName, title, place, startsAt }) {
   const supabase = await getClient();
   if (!supabase) throw new Error('Cloud sync is not configured in this build.');
   const user = await requireSessionUser(supabase);
-  const { error } = await supabase.from('gymus_events').insert({
+  const { data, error } = await supabase.from('gymus_events').insert({
     creator_id: user.id,
     creator_name: String(displayName || 'Someone').trim().slice(0, 40) || 'Someone',
     title: String(title || '').trim().slice(0, 120),
     place: String(place || '').trim().slice(0, 120),
     starts_at: startsAt,
-  });
+  }).select('id').single();
   if (error) throw new Error(readableError(error, 'Could not create the event.'));
+  // Best-effort push to everyone else; never block event creation on it.
+  supabase.functions.invoke('gymus-push', {
+    body: { action: 'event', eventId: data.id },
+  }).catch(() => {});
 }
 
 export async function deleteEvent(id) {

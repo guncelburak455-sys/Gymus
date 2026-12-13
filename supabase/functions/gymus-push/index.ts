@@ -202,5 +202,32 @@ Deno.serve(async (req) => {
     return json({ sent });
   }
 
+  if (body.action === 'event') {
+    const { data: event } = await service.from('gymus_events')
+      .select('id, creator_id, creator_name, title, place, starts_at, created_at')
+      .eq('id', body.eventId || '').maybeSingle();
+    if (!event || event.creator_id !== user.id) {
+      return json({ error: 'Event not found.' }, 404);
+    }
+    if (Date.now() - new Date(event.created_at).getTime() > 5 * 60 * 1000) {
+      return json({ sent: 0, reason: 'too old' });
+    }
+    const { error: logError } = await service.from('gymus_event_push_log')
+      .insert({ event_id: event.id });
+    if (logError) return json({ sent: 0, reason: 'already notified' });
+    const when = new Date(event.starts_at).toLocaleString('tr-TR', {
+      timeZone: 'Europe/Berlin', day: 'numeric', month: 'short',
+      hour: '2-digit', minute: '2-digit',
+    });
+    const { data: subs } = await service.from('gymus_push_subscriptions')
+      .select('endpoint, p256dh, auth').neq('user_id', user.id);
+    const sent = await sendPush(subs || [], {
+      title: 'Yeni etkinlik',
+      body: `${event.creator_name}: ${event.title} — ${when}${event.place ? ', ' + event.place : ''}`,
+      url: './?view=events',
+    });
+    return json({ sent });
+  }
+
   return json({ error: 'Unknown action.' }, 400);
 });
