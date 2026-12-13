@@ -16,7 +16,8 @@ create table if not exists public.gymus_invites (
   created_by uuid references auth.users (id) on delete set null,
   created_at timestamptz not null default now(),
   expires_at timestamptz,
-  used_by uuid references auth.users (id) on delete set null,
+  -- No FK: the before-user-created hook sets this before the auth.users row exists.
+  used_by uuid,
   used_at timestamptz
 );
 
