@@ -93,7 +93,7 @@ Each signed-in user then finds **Connect Muse** on the same screen:
 
 | In the app: generate a key, copy the prompt | In Muse: paste it and get checked on |
 |:---:|:---:|
-| <img src="docs/screenshots/11-connect-claude.svg" width="300" alt="Connect Muse section with read key and copyable prompt"> | <img src="docs/screenshots/12-muse-chat.svg" width="300" alt="Muse chat confirming the Gymus connection and accountability checks"> |
+| <img src="docs/screenshots/11-connect-claude.svg" width="300" alt="Connect Muse section with read key and copyable prompt"> | <img src="docs/screenshots/12-muse-chat.jpg" width="300" alt="Muse chat confirming the Gymus connection and accountability checks"> |
 | The prompt is fully visible before you send it and contains no key. | Muse reads your programme, then checks in the morning after each training day. |
 
 
