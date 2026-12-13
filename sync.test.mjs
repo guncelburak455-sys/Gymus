@@ -1,7 +1,7 @@
 // Tests for the pure sync helpers. Run: node --test sync.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost, validateChatMessage, weekStartDate, weeklyTrainingStats } from './sync.js';
+import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost, validateChatMessage, weekStartDate, weeklyTrainingStats, trainingStreakWeeks, detectPRs, weeklyChallenge, validateSharedProgram } from './sync.js';
 
 test('canonicalStringify ignores object key order', () => {
   const a = { programs: [{ id: 1, name: 'A' }], sessionLogs: [] };
@@ -185,4 +185,48 @@ test('weeklyTrainingStats caps implausible durations and rebuilds from sets', ()
   const stats = weeklyTrainingStats(logs, now);
   assert.equal(stats.minutes, 270);
   assert.equal(stats.workouts, 2);
+});
+
+
+test('trainingStreakWeeks counts consecutive target weeks, current week optional', () => {
+  const now = new Date(2026, 11, 16, 12); // Wed 16 Dec 2026, week of 14 Dec
+  const log = (y, m, d) => ({ startedAt: new Date(y, m, d, 10).toISOString(), endedAt: 'x', totalDuration: 60 });
+  const logs = [
+    log(2026, 11, 14), log(2026, 11, 15), // current week: 2, in progress
+    log(2026, 11, 7), log(2026, 11, 8), log(2026, 11, 10), // last week: 3
+    log(2026, 10, 30), log(2026, 11, 1), log(2026, 11, 3), // week before: 3
+    log(2026, 10, 23), // older week: 1, breaks the streak
+  ];
+  assert.equal(trainingStreakWeeks(logs, now), 2);
+  assert.equal(trainingStreakWeeks([...logs, log(2026, 11, 16)], now), 3);
+  assert.equal(trainingStreakWeeks([], now), 0);
+});
+
+test('detectPRs finds heaviest-set records only', () => {
+  const prev = [{ id: 1, exerciseLogs: [
+    { exerciseId: 'bench', exerciseName: 'Bench', sets: [{ weight: 60 }, { weight: 62.5 }] },
+    { exerciseId: 'row', exerciseName: 'Row', sets: [{ weight: 40 }] },
+  ] }];
+  const log = { exerciseLogs: [
+    { exerciseId: 'bench', exerciseName: 'Bench', sets: [{ weight: 65 }] },
+    { exerciseId: 'row', exerciseName: 'Row', sets: [{ weight: 40 }] },
+    { exerciseId: 'new', exerciseName: 'New', sets: [{ weight: 20 }] },
+  ] };
+  assert.deepEqual(detectPRs(log, prev),
+    [{ exerciseId: 'bench', name: 'Bench', weight: 65, previous: 62.5 }]);
+});
+
+test('weeklyChallenge sums the group against 3h each', () => {
+  assert.deepEqual(weeklyChallenge([{ minutes: 120 }, { minutes: 240 }]),
+    { participants: 2, minutes: 360, goal: 360, percent: 100, done: true });
+  assert.equal(weeklyChallenge([]).percent, 0);
+});
+
+test('validateSharedProgram cleans and rejects broken payloads', () => {
+  const clean = validateSharedProgram({ sessions: [
+    { name: ' Upper ', exercises: [{ name: 'Bench', defaultSets: 99 }, { name: '' }] },
+  ] });
+  assert.deepEqual(clean, { sessions: [{ name: 'Upper', exercises: [{ name: 'Bench', defaultSets: 20 }] }] });
+  assert.equal(validateSharedProgram({ sessions: [] }), null);
+  assert.equal(validateSharedProgram(null), null);
 });

@@ -9,7 +9,8 @@ import { DrumPicker, vFooterSpace } from './components.js';
 import {
   isSyncConfigured, hasStoredSyncSession, getSyncSession,
   signUpForSync, signInForSync, signOutOfSync, syncNow, readSyncMeta,
-  getReadKeyStatus, createReadKey, revokeReadKey, createInviteCode, museConnectPrompt
+  getReadKeyStatus, createReadKey, revokeReadKey, createInviteCode, museConnectPrompt,
+  listSharedPrograms, shareProgram, deleteSharedProgram, validateSharedProgram
 } from './sync.js';
 
 const { ref, computed, reactive, watch, onMounted } = Vue;
@@ -926,8 +927,77 @@ export const EditProgrammeView = {
       return '';
     });
 
+    // ── Shared programmes: publish yours, import a friend's ────────────────
+    const sharedRows = ref([]);
+    const sharedUserId = ref(null);
+    const shareBusy = ref(false);
+    const shareError = ref('');
+    const shareMessage = ref('');
+    const confirmingImportId = ref(null);
+    const canShare = computed(() => isSyncConfigured() && hasStoredSyncSession());
+
+    async function loadShared() {
+      if (!canShare.value) return;
+      try {
+        const result = await listSharedPrograms();
+        sharedRows.value = result.rows;
+        sharedUserId.value = result.userId;
+      } catch { /* sharing is optional */ }
+    }
+    onMounted(loadShared);
+
+    async function doShareProgram() {
+      shareBusy.value = true; shareError.value = ''; shareMessage.value = '';
+      try {
+        const name = (() => { try { return localStorage.getItem('gymus-music-name') || ''; } catch { return ''; } })();
+        await shareProgram({
+          displayName: name || 'Someone',
+          name: props.program.name,
+          payload: { sessions: props.templates.map(t => ({
+            name: t.name,
+            exercises: (t.exercises || []).map(ex => ({ name: ex.name, defaultSets: ex.defaultSets })),
+          })) },
+        });
+        shareMessage.value = 'Programme shared. Friends can import it from their Programme page.';
+        await loadShared();
+      } catch (err) {
+        shareError.value = err.message || 'Could not share the programme.';
+      } finally { shareBusy.value = false; }
+    }
+
+    async function doImportProgram(row) {
+      const clean = validateSharedProgram(row.payload);
+      if (!clean) { shareError.value = 'That shared programme looks broken.'; return; }
+      shareBusy.value = true; shareError.value = ''; shareMessage.value = '';
+      try {
+        const pid = await saveProgram(row.name, clean.sessions.length);
+        for (let i = 0; i < clean.sessions.length; i++) {
+          await saveTemplate({
+            programId: pid, sessionIndex: i, name: clean.sessions[i].name,
+            exercises: clean.sessions[i].exercises.map(ex => ({
+              id: genId(), name: ex.name, defaultSets: ex.defaultSets,
+            })),
+          });
+        }
+        confirmingImportId.value = null;
+        shareMessage.value = `Imported "${row.name}". It is now your active programme; your logged workouts stay.`;
+        emit('refresh');
+      } catch (err) {
+        shareError.value = err.message || 'Could not import the programme.';
+      } finally { shareBusy.value = false; }
+    }
+
+    async function doDeleteShared(row) {
+      shareBusy.value = true;
+      try { await deleteSharedProgram(row.id); await loadShared(); }
+      catch (err) { shareError.value = err.message || 'Could not remove it.'; }
+      finally { shareBusy.value = false; }
+    }
+
     return { confirmDelete, doDelete, editingTpl, startEditTpl, startNewTpl, saveTpl, addEx, removeEx, tplMissing,
-      renameAsk, answerRename, cancelRename, confirmDeleteTpl, deleteTpl, plural, ICON_PLUS, ICON_X };
+      renameAsk, answerRename, cancelRename, confirmDeleteTpl, deleteTpl, plural, ICON_PLUS, ICON_X,
+      sharedRows, sharedUserId, shareBusy, shareError, shareMessage, confirmingImportId, canShare,
+      doShareProgram, doImportProgram, doDeleteShared };
   },
   template: `
     <div>
@@ -965,6 +1035,37 @@ export const EditProgrammeView = {
           </div>
         </div>
         <button class="add-slot" @click="startNewTpl"><span v-html="ICON_PLUS"></span> Add session</button>
+
+        <div v-if="canShare" class="card mt-6">
+          <p class="music-form-title">Share with friends</p>
+          <p class="text-sm text-secondary mb-3" style="line-height:1.45;">
+            Publish this programme so friends can import it. Only session and
+            exercise names are shared — never your logs or weights.
+          </p>
+          <button class="btn btn-outline" :disabled="shareBusy" @click="doShareProgram">
+            {{ shareBusy ? '…' : 'Share this programme' }}
+          </button>
+          <div v-for="row in sharedRows" :key="row.id" class="flex items-center justify-between mt-4" style="gap:8px;">
+            <span class="text-sm" style="line-height:1.4;">
+              <b>{{ row.name }}</b><br>
+              <span class="text-xs text-secondary">by {{ row.display_name }} · {{ row.payload?.sessions?.length || 0 }} sessions</span>
+            </span>
+            <span class="flex gap-2" style="flex-shrink:0;">
+              <button v-if="confirmingImportId !== row.id" class="btn btn-sm btn-outline" style="width:auto;"
+                :disabled="shareBusy || activeTemplateId != null" @click="confirmingImportId = row.id">Import</button>
+              <template v-else>
+                <button class="btn btn-sm btn-accent" style="width:auto;" :disabled="shareBusy"
+                  @click="doImportProgram(row)">Replace mine</button>
+                <button class="btn btn-sm btn-ghost" style="width:auto;" :disabled="shareBusy"
+                  @click="confirmingImportId = null">Cancel</button>
+              </template>
+              <button v-if="row.user_id === sharedUserId" class="btn btn-sm btn-ghost" style="width:auto;"
+                :disabled="shareBusy" @click="doDeleteShared(row)">Remove</button>
+            </span>
+          </div>
+          <p v-if="shareMessage" class="text-sm mt-3" style="color:var(--accent); line-height:1.45;">{{ shareMessage }}</p>
+          <p v-if="shareError" class="text-sm mt-3" style="color:var(--danger); line-height:1.45;">{{ shareError }}</p>
+        </div>
       </div>
 
       <!-- Editing a template -->

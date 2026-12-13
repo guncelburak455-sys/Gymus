@@ -818,6 +818,27 @@
     }
     .push-switch--on .push-switch-knob { transform: translateX(20px); }
 
+    .day-chip {
+      width: 38px; height: 38px; border-radius: 50%;
+      border: 1px solid var(--border); background: var(--bg-card);
+      color: var(--text-secondary); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .day-chip--on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .chat-reactions { display: flex; gap: 4px; margin-top: 6px; }
+    .reaction-chip {
+      border: 1px solid var(--border); background: transparent; cursor: pointer;
+      border-radius: 999px; padding: 2px 8px; font-size: 13px; color: inherit;
+    }
+    .reaction-chip--mine { background: var(--accent-light, rgba(120,160,120,.25)); border-color: var(--accent); }
+    .challenge-track {
+      height: 12px; border-radius: 999px; overflow: hidden;
+      background: var(--bg-card-alt); border: 1px solid var(--border);
+    }
+    .challenge-fill {
+      height: 100%; border-radius: 999px; background: var(--accent);
+      transition: width 0.4s ease;
+    }
+
 
     /* ── Main content area ── */
     .main-content {
@@ -2854,7 +2875,7 @@
     // ── Imports ────────────────────────────────────────────────────────────────────
     import {
       initDB, getAppState, patchAppState,
-      getActiveProgram, getTemplates
+      getActiveProgram, getTemplates, getAllLogs
     } from './db.js';
 
     import { DrumPicker, SetIndicator } from './components.js';
@@ -2865,7 +2886,7 @@
     import { ChatView } from './chat.js';
     import { LeaderboardView } from './leaderboard.js';
     import { ACCENTS, readAppearance, applyAppearance, setAppearance } from './appearance.js';
-    import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen, publishLeaderboardStatsIfJoined } from './sync.js';
+    import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen, publishLeaderboardStatsIfJoined, notifyWorkoutFinished } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
@@ -2874,7 +2895,7 @@
       setup() {
         // A chat-notification tap lands on ./?view=chat
         const startView = new URLSearchParams(location.search).get('view');
-        const view = ref(startView === 'chat' ? 'chat' : 'session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
+        const view = ref(['chat', 'leaderboard'].includes(startView) ? startView : 'session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
         // ── Push menu (drawer) ──
         const drawerW = ref(Math.min(280, Math.round(window.innerWidth * 0.8)));
         const drawerX = ref(0);        // px the shell is pushed right
@@ -3053,7 +3074,14 @@
         async function navigate(v) { closeMenu(); await loadData(); view.value = v; if (v === 'chat') chatUnread.value = 0; }
 
         async function onRefresh() { await loadData(); }
-        async function onSessionDone() { await loadData(); autoSync(); publishLeaderboardStatsIfJoined(); }
+        async function onSessionDone() {
+          await loadData(); autoSync();
+          const published = await publishLeaderboardStatsIfJoined();
+          if (published) {
+            const logs = await getAllLogs();
+            notifyWorkoutFinished(logs[0]?.totalDuration || 0);
+          }
+        }
         async function onSetupSaved() { await loadData(); view.value = 'session'; }
         function onGoSetup() { view.value = 'setup'; }
 

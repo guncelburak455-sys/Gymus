@@ -715,6 +715,206 @@ export async function publishLeaderboardStatsIfJoined() {
   }
 }
 
+
+// ── Chat reactions ───────────────────────────────────────────────────────────
+export const CHAT_REACTIONS = ['🔥', '💪', '👏'];
+
+export async function listChatReactions(messageIds = []) {
+  if (!messageIds.length) return [];
+  const supabase = await getClient();
+  if (!supabase) return [];
+  await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_chat_reactions')
+    .select('message_id, user_id, emoji')
+    .in('message_id', messageIds.slice(0, 100));
+  if (error) return []; // reactions are decoration; never break chat
+  return data || [];
+}
+
+export async function toggleChatReaction(messageId, emoji, active) {
+  if (!CHAT_REACTIONS.includes(emoji)) throw new Error('Unknown reaction.');
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const query = active
+    ? supabase.from('gymus_chat_reactions').delete()
+        .eq('message_id', messageId).eq('user_id', user.id).eq('emoji', emoji)
+    : supabase.from('gymus_chat_reactions')
+        .insert({ message_id: messageId, user_id: user.id, emoji });
+  const { error } = await query;
+  if (error) throw new Error(readableError(error, 'Could not save your reaction.'));
+}
+
+export async function subscribeChatReactions(onChange) {
+  const supabase = await getClient();
+  if (!supabase) return () => {};
+  await requireSessionUser(supabase);
+  const channel = supabase
+    .channel('gymus-reactions-' + Math.random().toString(36).slice(2))
+    .on('postgres_changes',
+      { event: '*', schema: 'public', table: 'gymus_chat_reactions' },
+      () => onChange?.())
+    .subscribe();
+  return () => { supabase.removeChannel(channel); };
+}
+
+// ── Training reminders (server sends the push at the chosen local time) ─────
+export async function getReminderPrefs() {
+  const supabase = await getClient();
+  if (!supabase) return null;
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_reminder_prefs')
+    .select('enabled, hour, minute, days, timezone')
+    .eq('user_id', user.id).maybeSingle();
+  if (error) return null;
+  return data || { enabled: false, hour: 17, minute: 0, days: [1, 2, 4, 5], timezone: 'Europe/Berlin' };
+}
+
+export async function saveReminderPrefs(prefs) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const days = [...new Set((prefs.days || []).map(Number).filter(d => d >= 0 && d <= 6))];
+  const { error } = await supabase.from('gymus_reminder_prefs').upsert({
+    user_id: user.id,
+    enabled: Boolean(prefs.enabled),
+    hour: Math.max(0, Math.min(23, Number(prefs.hour) || 0)),
+    minute: [0, 15, 30, 45].includes(Number(prefs.minute)) ? Number(prefs.minute) : 0,
+    days: days.length ? days : [1, 2, 4, 5],
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id' });
+  if (error) throw new Error(readableError(error, 'Could not save the reminder.'));
+}
+
+// Tell friends (who turned notifications on) that a workout just finished.
+// Only leaderboard members trigger this: joining already consented to sharing
+// name + weekly training time, and the server re-checks the row.
+export async function notifyWorkoutFinished(minutes) {
+  try {
+    if (!readLeaderboardJoined() || !isSyncConfigured() || !hasStoredSyncSession()) return;
+    const supabase = await getClient();
+    if (!supabase) return;
+    await supabase.functions.invoke('gymus-push', {
+      body: { action: 'workout', minutes: Math.max(0, Math.round(minutes || 0)) },
+    });
+  } catch { /* best effort */ }
+}
+
+// ── Shared programmes ────────────────────────────────────────────────────────
+export function validateSharedProgram(payload) {
+  const sessions = payload?.sessions;
+  if (!Array.isArray(sessions) || !sessions.length || sessions.length > 14) return null;
+  const clean = [];
+  for (const session of sessions) {
+    const name = String(session?.name ?? '').trim().slice(0, 80);
+    const exercises = (session?.exercises || []).slice(0, 30).map(ex => ({
+      name: String(ex?.name ?? '').trim().slice(0, 80),
+      defaultSets: Math.max(1, Math.min(20, Number(ex?.defaultSets) || 3)),
+    })).filter(ex => ex.name);
+    if (!name || !exercises.length) return null;
+    clean.push({ name, exercises });
+  }
+  return { sessions: clean };
+}
+
+export async function listSharedPrograms() {
+  const supabase = await getClient();
+  if (!supabase) return { rows: [], userId: null };
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_shared_programs')
+    .select('id, user_id, display_name, name, payload, created_at')
+    .order('created_at', { ascending: false }).limit(20);
+  if (error) throw new Error(readableError(error, 'Could not load shared programmes.'));
+  return { rows: data || [], userId: user.id };
+}
+
+export async function shareProgram({ displayName, name, payload }) {
+  const clean = validateSharedProgram(payload);
+  if (!clean) throw new Error('This programme cannot be shared as it is.');
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_shared_programs').insert({
+    user_id: user.id,
+    display_name: String(displayName || 'Someone').trim().slice(0, 40) || 'Someone',
+    name: String(name || 'Programme').trim().slice(0, 80) || 'Programme',
+    payload: clean,
+  });
+  if (error) throw new Error(readableError(error, 'Could not share the programme.'));
+}
+
+export async function deleteSharedProgram(id) {
+  const supabase = await getClient();
+  if (!supabase) return;
+  await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_shared_programs').delete().eq('id', id);
+  if (error) throw new Error(readableError(error, 'Could not remove the shared programme.'));
+}
+
+// ── Pure helpers: streak, PRs, weekly challenge (unit-tested) ───────────────
+// Consecutive Monday-weeks with at least `target` finished workouts. The
+// current week counts once it reaches the target, and does not break the
+// streak while it is still in progress.
+export function trainingStreakWeeks(logs = [], now = new Date(), target = 3) {
+  const counts = new Map();
+  for (const log of logs || []) {
+    if (!log?.endedAt && log?.totalDuration == null) continue;
+    const started = new Date(log.startedAt);
+    if (Number.isNaN(started.getTime())) continue;
+    const key = weekStartDate(started);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  let streak = 0;
+  const cursor = new Date(weekStartDate(now) + 'T00:00:00');
+  if ((counts.get(weekStartDate(cursor)) || 0) >= target) streak += 1;
+  cursor.setDate(cursor.getDate() - 7);
+  while ((counts.get(weekStartDate(cursor)) || 0) >= target) {
+    streak += 1;
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  return streak;
+}
+
+// Exercises whose heaviest set in `log` beats every earlier log (same
+// exercise id). Bodyweight-only work (weight 0) never counts as a PR.
+export function detectPRs(log, previousLogs = []) {
+  const bestBefore = new Map();
+  for (const prev of previousLogs || []) {
+    if (prev === log || (log?.id && prev?.id === log.id)) continue;
+    for (const el of (prev?.exerciseLogs || [])) {
+      for (const set of (el.sets || [])) {
+        if (set.skipped || !(set.weight > 0)) continue;
+        if (set.weight > (bestBefore.get(el.exerciseId) || 0)) {
+          bestBefore.set(el.exerciseId, set.weight);
+        }
+      }
+    }
+  }
+  const prs = [];
+  for (const el of (log?.exerciseLogs || [])) {
+    const heaviest = Math.max(0, ...(el.sets || [])
+      .filter(s => !s.skipped && s.weight > 0).map(s => s.weight));
+    const before = bestBefore.get(el.exerciseId) || 0;
+    if (heaviest > 0 && before > 0 && heaviest > before) {
+      prs.push({ exerciseId: el.exerciseId, name: el.exerciseName || 'Exercise', weight: heaviest, previous: before });
+    }
+  }
+  return prs;
+}
+
+// Group goal for the week: three hours per leaderboard participant.
+export function weeklyChallenge(rows = []) {
+  const participants = rows.length;
+  const minutes = rows.reduce((sum, r) => sum + (r.minutes || 0), 0);
+  const goal = participants * 180;
+  return {
+    participants, minutes, goal,
+    percent: goal ? Math.min(100, Math.round(minutes / goal * 100)) : 0,
+    done: goal > 0 && minutes >= goal,
+  };
+}
+
 // ── Snapshot access (lazy db.js) ─────────────────────────────────────────────
 let dbPromise = null;
 function loadDb() {

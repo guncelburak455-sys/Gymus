@@ -12,7 +12,7 @@ import {
   isSyncConfigured, hasStoredSyncSession,
   weekStartDate, weeklyTrainingStats,
   getLeaderboard, publishLeaderboardRow, leaveLeaderboard,
-  readLeaderboardJoined,
+  readLeaderboardJoined, weeklyChallenge,
 } from './sync.js';
 import { initials, avatarStyle } from './appearance.js';
 
@@ -53,6 +53,7 @@ export const LeaderboardView = {
     });
 
     const canJoin = computed(() => !busy.value && displayName.value.trim().length > 0);
+    const challenge = computed(() => weeklyChallenge(rows.value));
 
     // Top three get a podium (2nd, 1st, 3rd); the rest list below it.
     const podium = computed(() => rows.value.length >= 3
@@ -144,7 +145,7 @@ export const LeaderboardView = {
     return {
       configured, loading, signedOut, joined, rows, userId, busy, error,
       message, confirmingLeave, displayName, myStats, weekLabel, canJoin,
-      formatMinutes, load, join, leave, podium, restRows, initials, avatarStyle,
+      formatMinutes, load, join, leave, podium, restRows, initials, avatarStyle, challenge,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -173,7 +174,8 @@ export const LeaderboardView = {
           time this week and your number of workouts</b> become visible to
           everyone who uses this Gymus, and they update automatically after
           each workout until you leave. Your exercises, weights, notes and
-          email are never shared. You can leave at any time; leaving removes
+          email are never shared. Friends with notifications on also get a
+          short note when you finish a workout. You can leave at any time; leaving removes
           your name and time from the board.
         </p>
         <p class="text-sm mb-4" style="line-height:1.45;">
@@ -188,6 +190,17 @@ export const LeaderboardView = {
       </div>
 
       <template v-else>
+        <div v-if="rows.length" class="card mb-4">
+          <p class="music-form-title">Weekly challenge 🎯</p>
+          <p class="text-sm text-secondary mb-2" style="line-height:1.45;">
+            Together: <b>{{ formatMinutes(challenge.minutes) }}</b> of
+            <b>{{ formatMinutes(challenge.goal) }}</b>
+            (3h each). {{ challenge.done ? 'Goal reached — strong week! 🎉' : challenge.percent + '% there.' }}
+          </p>
+          <div class="challenge-track">
+            <div class="challenge-fill" :style="{ width: challenge.percent + '%' }"></div>
+          </div>
+        </div>
         <div v-if="!rows.length" class="card">
           <p class="text-sm text-secondary" style="line-height:1.45;">
             Nobody is on the board yet this week.
