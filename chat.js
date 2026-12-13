@@ -152,13 +152,35 @@ export const ChatView = {
         });
     }
 
-    onMounted(load);
+    // Push notifications: opt-in per device, toggled right here in Chat.
+    const pushState = ref('off');   // 'unsupported' | 'denied' | 'on' | 'off'
+    const pushBusy = ref(false);
+    async function refreshPushState() {
+      pushState.value = await getPushState();
+    }
+    async function togglePush() {
+      pushBusy.value = true;
+      error.value = '';
+      try {
+        pushState.value = pushState.value === 'on'
+          ? await disablePushNotifications()
+          : await enablePushNotifications();
+      } catch (err) {
+        error.value = err.message || 'Could not change notifications.';
+        await refreshPushState();
+      } finally {
+        pushBusy.value = false;
+      }
+    }
+
+    onMounted(() => { load(); refreshPushState(); });
     onUnmounted(() => { unsubscribe?.(); });
 
     return {
       configured, loading, signedOut, messages, userId, busy, error,
       confirmingDeleteId, displayName, needsName, draft, canSend, listEl,
       send, canDelete, remove, timeLabel, onListScroll, initials, avatarStyle,
+      pushState, pushBusy, togglePush,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -184,6 +206,20 @@ export const ChatView = {
         <input v-if="needsName" class="input mb-2" type="text" autocomplete="name"
           maxlength="40" placeholder="Your name" v-model="displayName" :disabled="busy">
         <p v-else class="text-xs text-secondary mb-4">You post as <b>{{ displayName }}</b> — friends see this name, not your email.</p>
+
+        <div class="flex items-center justify-between gap-2 mb-4">
+          <p class="text-xs text-secondary" style="line-height:1.4;">
+            {{ pushState === 'on' ? 'Notifications on for this device.'
+              : pushState === 'denied' ? 'Notifications are blocked in your phone settings.'
+              : pushState === 'unsupported' ? 'Add Gymus to your home screen to get notifications.'
+              : 'Get a phone notification when friends write here.' }}
+          </p>
+          <button v-if="pushState === 'on' || pushState === 'off'"
+            class="btn btn-ghost btn-sm music-link" style="flex-shrink:0;"
+            :disabled="pushBusy" @click="togglePush">
+            {{ pushBusy ? '…' : pushState === 'on' ? 'Turn off' : 'Turn on' }}
+          </button>
+        </div>
 
         <p v-if="!messages.length" class="text-sm text-secondary mb-4" style="line-height:1.45;">
           No messages yet. Say hello.

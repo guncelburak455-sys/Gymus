@@ -426,6 +426,10 @@ export async function sendChatMessage(input) {
     .select('id, user_id, display_name, body, created_at')
     .single();
   if (error) throw new Error(chatError(error, 'Could not send your message.'));
+  // Best-effort push to everyone else's devices; never block the chat on it.
+  supabase.functions.invoke('gymus-push', {
+    body: { action: 'notify', messageId: data.id },
+  }).catch(() => {});
   return data;
 }
 
@@ -481,6 +485,88 @@ export async function getChatUnreadCount() {
   const { count, error } = await query;
   if (error) throw new Error(chatError(error, 'Could not check chat.'));
   return count || 0;
+}
+
+// ── Chat push notifications (opt-in per device) ──────────────────────────────
+// Subscriptions live in gymus_push_subscriptions (own rows only). The VAPID
+// public key comes from the gymus-push Edge Function, which also sends the
+// pushes; the private key never leaves the server.
+
+export function pushSupported() {
+  return typeof window !== 'undefined'
+    && 'serviceWorker' in navigator
+    && 'PushManager' in window
+    && 'Notification' in window;
+}
+
+function urlBase64ToUint8Array(base64) {
+  const padding = '='.repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+
+// 'unsupported' | 'denied' | 'on' | 'off'
+export async function getPushState() {
+  if (!pushSupported()) return 'unsupported';
+  if (Notification.permission === 'denied') return 'denied';
+  try {
+    const registration = await navigator.serviceWorker.ready;
+    const subscription = await registration.pushManager.getSubscription();
+    return subscription ? 'on' : 'off';
+  } catch {
+    return 'off';
+  }
+}
+
+export async function enablePushNotifications() {
+  if (!pushSupported()) {
+    throw new Error('Notifications need Gymus added to your home screen.');
+  }
+  const permission = await Notification.requestPermission();
+  if (permission !== 'granted') {
+    throw new Error('Notification permission was not granted.');
+  }
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.functions.invoke('gymus-push', {
+    body: { action: 'public-key' },
+  });
+  if (error || !data?.publicKey) {
+    throw new Error('Could not reach the notification server.');
+  }
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: urlBase64ToUint8Array(data.publicKey),
+  });
+  const json = subscription.toJSON();
+  const { error: saveError } = await supabase.from('gymus_push_subscriptions').upsert({
+    endpoint: json.endpoint,
+    user_id: user.id,
+    p256dh: json.keys.p256dh,
+    auth: json.keys.auth,
+  }, { onConflict: 'endpoint' });
+  if (saveError) {
+    await subscription.unsubscribe().catch(() => {});
+    throw new Error(readableError(saveError, 'Could not save this device for notifications.'));
+  }
+  return 'on';
+}
+
+export async function disablePushNotifications() {
+  if (!pushSupported()) return 'unsupported';
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription) {
+    const supabase = await getClient();
+    if (supabase) {
+      await supabase.from('gymus_push_subscriptions')
+        .delete().eq('endpoint', subscription.endpoint);
+    }
+    await subscription.unsubscribe().catch(() => {});
+  }
+  return 'off';
 }
 
 // ── Weekly leaderboard (opt-in) ──────────────────────────────────────────────
