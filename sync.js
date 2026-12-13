@@ -374,6 +374,115 @@ export async function deleteMusicPost(id) {
   if (!data?.length) throw new Error('That recommendation could not be deleted.');
 }
 
+// ── Shared chat ──────────────────────────────────────────────────────────────
+// One room for every signed-in user (supabase/chat.sql), streamed live via
+// Supabase Realtime. Like the music board, posts carry a typed display name
+// so email addresses stay private, and nothing here touches workout data.
+
+export const CHAT_LIMITS = { displayName: 40, body: 500 };
+const CHAT_SEEN_KEY = 'gymus-chat-last-seen';
+
+// Pure validation/normalisation, unit-tested in Node.
+export function validateChatMessage(input = {}) {
+  const display_name = String(input.displayName ?? input.display_name ?? '')
+    .trim().slice(0, CHAT_LIMITS.displayName);
+  const body = String(input.body ?? '').trim().slice(0, CHAT_LIMITS.body);
+  if (!display_name) return { error: 'Add your name so friends know who is writing.' };
+  if (!body) return { error: 'Write a message first.' };
+  return { value: { display_name, body } };
+}
+
+function chatError(err, fallback) {
+  const msg = err?.message || '';
+  if (err?.code === '42P01' || err?.code === 'PGRST205' || /gymus_chat_messages/.test(msg)) {
+    return 'Chat is not set up on the server yet.';
+  }
+  return readableError(err, fallback);
+}
+
+export async function listChatMessages(limit = 100) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const [{ data: rows, error }, { data: adminRow }] = await Promise.all([
+    supabase.from('gymus_chat_messages')
+      .select('id, user_id, display_name, body, created_at')
+      .order('created_at', { ascending: false })
+      .limit(limit),
+    supabase.from('gymus_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
+  ]);
+  if (error) throw new Error(chatError(error, 'Could not load chat.'));
+  return { messages: (rows || []).reverse(), userId: user.id, isAdmin: Boolean(adminRow) };
+}
+
+export async function sendChatMessage(input) {
+  const { value, error: invalid } = validateChatMessage(input);
+  if (invalid) throw new Error(invalid);
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_chat_messages')
+    .insert({ user_id: user.id, ...value })
+    .select('id, user_id, display_name, body, created_at')
+    .single();
+  if (error) throw new Error(chatError(error, 'Could not send your message.'));
+  return data;
+}
+
+export async function deleteChatMessage(id) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_chat_messages')
+    .delete().eq('id', id).select('id');
+  if (error) throw new Error(chatError(error, 'Could not delete the message.'));
+  if (!data?.length) throw new Error('That message could not be deleted.');
+}
+
+// Live inserts/deletes. Returns an unsubscribe function. Each caller gets its
+// own channel so the app shell (unread badge) and the chat view can both
+// listen without colliding.
+export async function subscribeChatMessages(onInsert, onDelete) {
+  const supabase = await getClient();
+  if (!supabase) return () => {};
+  await requireSessionUser(supabase);
+  const channel = supabase
+    .channel('gymus-chat-' + Math.random().toString(36).slice(2))
+    .on('postgres_changes',
+      { event: 'INSERT', schema: 'public', table: 'gymus_chat_messages' },
+      payload => onInsert?.(payload.new))
+    .on('postgres_changes',
+      { event: 'DELETE', schema: 'public', table: 'gymus_chat_messages' },
+      payload => onDelete?.(payload.old?.id))
+    .subscribe();
+  return () => { supabase.removeChannel(channel); };
+}
+
+// ── Unread badge (device-local last-seen marker) ─────────────────────────────
+export function readChatLastSeen() {
+  try { return storage()?.getItem(CHAT_SEEN_KEY) || null; } catch { return null; }
+}
+
+export function markChatSeen(isoTime) {
+  try {
+    storage()?.setItem(CHAT_SEEN_KEY, isoTime || new Date().toISOString());
+  } catch { /* private mode etc. */ }
+}
+
+export async function getChatUnreadCount() {
+  const supabase = await getClient();
+  if (!supabase) return 0;
+  const user = await requireSessionUser(supabase);
+  let query = supabase.from('gymus_chat_messages')
+    .select('id', { count: 'exact', head: true })
+    .neq('user_id', user.id);
+  const lastSeen = readChatLastSeen();
+  if (lastSeen) query = query.gt('created_at', lastSeen);
+  const { count, error } = await query;
+  if (error) throw new Error(chatError(error, 'Could not check chat.'));
+  return count || 0;
+}
+
 // ── Snapshot access (lazy db.js) ─────────────────────────────────────────────
 let dbPromise = null;
 function loadDb() {

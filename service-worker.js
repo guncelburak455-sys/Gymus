@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gym-v0.8.90';
+const CACHE_NAME = 'gym-v0.8.91';
 
 const ASSET_URLS = [
   'index.html',
@@ -11,6 +11,7 @@ const ASSET_URLS = [
   'session.js',
   'analytics.js',
   'music.js',
+  'chat.js',
   'sync.js',
   'sync-config.js',
   'https://cdn.jsdelivr.net/npm/vue@3.4.21/dist/vue.global.prod.js',

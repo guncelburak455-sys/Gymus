@@ -354,6 +354,117 @@
       padding: 8px 14px;
     }
 
+    /* ── Chat ── */
+    .menu-badge {
+      margin-left: auto;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 12px;
+    }
+
+    .chat-row {
+      display: flex;
+      justify-content: flex-start;
+    }
+
+    .chat-row--own {
+      justify-content: flex-end;
+    }
+
+    .chat-bubble {
+      max-width: 82%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      border-bottom-left-radius: var(--radius-xs);
+      padding: 10px 14px;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .chat-bubble--own {
+      background: var(--accent);
+      border-color: var(--accent);
+      border-bottom-left-radius: var(--radius);
+      border-bottom-right-radius: var(--radius-xs);
+      color: #fff;
+    }
+
+    .chat-name {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--accent-dark);
+      margin-bottom: 2px;
+    }
+
+    .chat-body {
+      font-size: 15px;
+      line-height: 1.45;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .chat-meta {
+      margin-top: 4px;
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    .chat-bubble--own .chat-meta {
+      color: rgba(255, 255, 255, 0.75);
+    }
+
+    .chat-delete {
+      margin-left: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: inherit;
+      opacity: 0.75;
+      padding: 2px 0;
+    }
+
+    .chat-delete--confirm {
+      opacity: 1;
+      text-decoration: underline;
+    }
+
+    /* Composer sticks to the bottom of the scrolling shell */
+    .chat-composer {
+      position: sticky;
+      bottom: max(12px, env(safe-area-inset-bottom));
+      display: flex;
+      gap: 8px;
+      padding-top: 8px;
+      background: var(--bg);
+    }
+
+    .chat-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .chat-send {
+      width: auto;
+      flex-shrink: 0;
+      padding-left: 20px;
+      padding-right: 20px;
+    }
+
 
     /* ── Main content area ── */
     .main-content {
@@ -2398,14 +2509,15 @@
     import { SessionView } from './session.js';
     import { AnalyticsView } from './analytics.js';
     import { MusicView } from './music.js';
-    import { isSyncConfigured, hasStoredSyncSession, syncNow } from './sync.js';
+    import { ChatView } from './chat.js';
+    import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
     const App = {
-      components: { SetupView, SessionView, AnalyticsView, MusicView, ImportExportView, DrumPicker, SetIndicator },
+      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, ImportExportView, DrumPicker, SetIndicator },
       setup() {
-        const view = ref('session');   // 'session' | 'setup' | 'analytics' | 'music' | 'backup'
+        const view = ref('session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'backup'
         // ── Push menu (drawer) ──
         const drawerW = ref(Math.min(280, Math.round(window.innerWidth * 0.8)));
         const drawerX = ref(0);        // px the shell is pushed right
@@ -2537,6 +2649,31 @@
           }
         }
 
+        // Chat unread badge: count others' messages since this device last
+        // opened chat, then keep it live while the app is open.
+        const chatUnread = ref(0);
+        async function initChatBadge() {
+          if (!isSyncConfigured() || !hasStoredSyncSession()) return;
+          try {
+            const session = await getSyncSession();
+            if (!session) return;
+            const ownId = session.user.id;
+            if (view.value !== 'chat') chatUnread.value = await getChatUnreadCount();
+            await subscribeChatMessages(
+              message => {
+                if (!message || message.user_id === ownId) return;
+                if (view.value === 'chat') markChatSeen(message.created_at);
+                else chatUnread.value += 1;
+              },
+              async () => {
+                if (view.value !== 'chat') {
+                  try { chatUnread.value = await getChatUnreadCount(); } catch { /* keep badge */ }
+                }
+              },
+            );
+          } catch { /* chat is optional; never break the app for the badge */ }
+        }
+
         // Views mount one tick after the shell is in the document: they teleport
         // into #header-right, which must already be findable by then
         const shellReady = ref(false);
@@ -2550,20 +2687,21 @@
             navigator.serviceWorker.register('./service-worker.js').catch(() => { });
           }
           autoSync();
+          initChatBadge();
         });
 
         // Reload from DB on every navigation: views mutate appState (e.g. starting a
         // session) without telling App, so props would otherwise be stale on remount.
-        async function navigate(v) { closeMenu(); await loadData(); view.value = v; }
+        async function navigate(v) { closeMenu(); await loadData(); view.value = v; if (v === 'chat') chatUnread.value = 0; }
 
         async function onRefresh() { await loadData(); }
         async function onSessionDone() { await loadData(); autoSync(); }
         async function onSetupSaved() { await loadData(); view.value = 'session'; }
         function onGoSetup() { view.value = 'setup'; }
 
-        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', backup: 'Backup' }[view.value]));
+        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', backup: 'Backup' }[view.value]));
 
-        return { shellReady, view, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel };
+        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel };
       },
       template: `
   <div>
@@ -2589,6 +2727,10 @@
             </button>
             <button :class="['menu-item', view==='music'     ? 'active':'']" @click="navigate('music')">
               <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg> Music
+            </button>
+            <button :class="['menu-item', view==='chat'      ? 'active':'']" @click="navigate('chat')">
+              <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg> Chat
+              <span v-if="chatUnread > 0" class="menu-badge">{{ chatUnread > 99 ? '99+' : chatUnread }}</span>
             </button>
           </nav>
           <div class="menu-foot">
@@ -2644,6 +2786,9 @@
           />
           <div v-else-if="view==='music'" key="music" class="main-content">
             <MusicView @go-backup="navigate('backup')" />
+          </div>
+          <div v-else-if="view==='chat'" key="chat" class="main-content">
+            <ChatView @go-backup="navigate('backup')" />
           </div>
           <div v-else-if="view==='backup'" key="backup" class="main-content">
             <ImportExportView :active-template-id="appState?.activeSessionLog?.templateId ?? null" />

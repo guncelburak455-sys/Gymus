@@ -1,7 +1,7 @@
 // Tests for the pure sync helpers. Run: node --test sync.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost } from './sync.js';
+import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost, validateChatMessage } from './sync.js';
 
 test('canonicalStringify ignores object key order', () => {
   const a = { programs: [{ id: 1, name: 'A' }], sessionLogs: [] };
@@ -134,4 +134,23 @@ test('validateMusicPost caps field lengths', () => {
   assert.equal(value.title.length, 120);
   assert.equal(value.artist.length, 120);
   assert.equal(value.note.length, 500);
+});
+
+test('validateChatMessage trims name and body', () => {
+  const { value, error } = validateChatMessage({ displayName: ' Burak ', body: '  Leg day? ' });
+  assert.equal(error, undefined);
+  assert.deepEqual(value, { display_name: 'Burak', body: 'Leg day?' });
+});
+
+test('validateChatMessage requires a name and a message', () => {
+  assert.match(validateChatMessage({ body: 'hi' }).error, /name/);
+  assert.match(validateChatMessage({ displayName: 'Burak', body: '   ' }).error, /message/);
+});
+
+test('validateChatMessage caps lengths', () => {
+  const { value } = validateChatMessage({
+    displayName: 'n'.repeat(80), body: 'x'.repeat(900),
+  });
+  assert.equal(value.display_name.length, 40);
+  assert.equal(value.body.length, 500);
 });
