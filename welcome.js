@@ -32,8 +32,9 @@ const SCENES = [
   [23, 'Ya acıyı şimdi çekersin…'],
   [27, '…ya da pişmanlığı ömür boyu.'],
   [32, 'Her set, eski haline bir darbe.'],
-  [37, 'Ya kalkarsın, ya silinirsin.'],
-  [41, 'GYMUS'],
+  [36, 'Ya kalkarsın, ya silinirsin.'],
+  [39, '«Sevilmektense korkulmak daha güvenlidir.» — Machiavelli'],
+  [43, 'GYMUS'],
 ];
 
 export const WelcomeTrailer = {
