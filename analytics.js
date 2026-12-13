@@ -105,7 +105,22 @@ function spark(vals, w = SPARK_W) {
 
 // ── Chart styling ─────────────────────────────────────────────────────────────
 const FONT = 'Inter, system-ui, sans-serif';
-const ACCENT = '#7D9B76', ACCENT_DARK = '#5C7A54', GRID = '#F0EDE8', TICK = '#B5B0AA';
+// Colours follow the current theme/accent (appearance.js); refreshed each
+// time a chart config is built so dark mode and accent changes apply.
+let ACCENT = '#7D9B76', ACCENT_DARK = '#5C7A54', GRID = '#F0EDE8', TICK = '#B5B0AA';
+let TOP_LINE = '#8A847C', SET_BAR = ACCENT + '38', SET_BAR_HOVER = ACCENT + '66';
+function refreshPalette() {
+  const css = getComputedStyle(document.documentElement);
+  const v = name => css.getPropertyValue(name).trim();
+  ACCENT = v('--accent') || ACCENT;
+  ACCENT_DARK = v('--accent-dark') || ACCENT_DARK;
+  GRID = v('--border') || GRID;
+  TICK = v('--text-muted') || TICK;
+  TOP_LINE = v('--text-secondary') || TOP_LINE;
+  SET_BAR = ACCENT + '38';
+  SET_BAR_HOVER = ACCENT + '66';
+  tickFont.color = TICK;
+}
 const TOOLTIP = {
   backgroundColor: 'rgba(44,42,39,0.96)',
   titleColor: '#FAF9F6',
@@ -187,8 +202,8 @@ const valueAxis = (decimals, extra = {}) => ({
 });
 
 // Exercise progress: strength lines over a quiet strip of set counts
-const TOP_LINE = '#8A847C', SET_BAR = ACCENT + '38', SET_BAR_HOVER = ACCENT + '66';
 function comboConfig({ points, bodyweight }) {
+  refreshPalette();
   const xs = points.map(p => p.date.getTime());
   const longGap = c => c.p1.parsed.x - c.p0.parsed.x > GAP_DAYS * DAY_MS;
   const main = bodyweight ? BODYWEIGHT_METRICS[0] : WEIGHTED_METRICS[0];
@@ -259,6 +274,7 @@ const barColors = (cycles, sel) => cycles.map((c, i) => sel == null ? ACCENT : i
 // No hover colour: on a phone it would stick to the last bar tapped and look picked
 const barHover = barColors;
 function barConfig(cycles, sel, onPick) {
+  refreshPalette();
   return {
     type: 'bar',
     data: {

@@ -27,6 +27,7 @@ Gymus is a Progressive Web App built for one person and one phone. Add it to you
 - **Shared music board.** Signed-in users find a **Music** page in the menu where everyone on the deployment can recommend a song (title, artist, optional link) and leave a note for the others. Posters type their own display name, so email addresses are never shown; owners can delete their posts and admins can delete any post.
 - **Shared chat.** A **Chat** page in the menu is one live room for everyone on the deployment: messages stream in via Supabase Realtime, with an unread badge in the menu. Owners can delete their messages and admins can delete any message; there are no push notifications.
 - **Weekly leaderboard (opt-in).** A **Leaderboard** page ranks everyone who joined by total training time this week (Mon–Sun). The first visit is a consent screen: nothing is published until the user joins, only display name + weekly minutes + workout count are shared, stats auto-update after each workout, and leaving deletes the published rows.
+- **Appearance.** System/light/dark theme and four accent colours (sage, ocean, terracotta, violet), chosen per device in the menu. Social pages show initial avatars; the leaderboard's top three stand on a podium.
 - **Connect Muse.** Each user can generate a personal read-only key and copy a visible, key-free prompt that walks their Muse through connecting to a summary endpoint — so an AI assistant can check training and keep them accountable without ever being able to change data.
 
 ## UI & UX
@@ -139,6 +140,7 @@ analytics.js        Exercise and session charts, session log browser
 music.js            Shared music board (recommendations + notes)
 chat.js             Shared chat room (live via Supabase Realtime)
 leaderboard.js      Opt-in weekly training-time leaderboard
+appearance.js       Theme (system/light/dark), accent colours, avatars, haptics
 components.js       Drum picker, set indicator, stopwatch
 db.js               Dexie schema, data access and whole-database snapshots
 sync.js             Optional opt-in Supabase cloud sync, invites, read keys, Muse prompt

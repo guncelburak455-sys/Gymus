@@ -6,6 +6,8 @@ import {
   addSessionLog, putSessionLog
 } from './db.js';
 import { DrumPicker, SetIndicator, useStopwatch, ValueWheel, vFooterSpace } from './components.js';
+import { weeklyTrainingStats, getLeaderboard, readLeaderboardJoined } from './sync.js';
+import { buzz } from './appearance.js';
 
 const { ref, reactive, computed, watch, onMounted, onUnmounted, nextTick } = Vue;
 
@@ -178,20 +180,35 @@ export const PreSessionView = {
   directives: { footerSpace: vFooterSpace },
   setup(props) {
     const lastDate = ref(null);
+    const week = ref(null);
+    const rank = ref(null);
     onMounted(async () => {
       if (!props.tpl?.id) return;   // guard: null template means DB is in bad state
       const last = await getLastLogForTemplate(props.tpl.id);
       lastDate.value = last ? new Date(last.startedAt) : null;
+      week.value = weeklyTrainingStats(await getAllLogs());
+      if (readLeaderboardJoined()) {
+        try {
+          const board = await getLeaderboard(week.value.weekStart);
+          const i = board.rows.findIndex(r => r.user_id === board.userId);
+          if (i >= 0) rank.value = i + 1;
+        } catch { /* rank chip is optional */ }
+      }
     });
     const lastDateStr = computed(() => {
       if (!lastDate.value) return 'First time';
       return lastDate.value.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
     });
-    return { lastDateStr };
+    const weekTime = computed(() => {
+      if (!week.value) return '';
+      const h = Math.floor(week.value.minutes / 60), m = week.value.minutes % 60;
+      return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
+    });
+    return { lastDateStr, week, weekTime, rank };
   },
   template: `
     <div class="main-content" style="display:flex; flex-direction:column; justify-content:center; min-height:60vh;">
-      <div class="card" style="padding:32px 24px; margin-bottom:16px;">
+      <div class="card pre-card" style="padding:32px 24px; margin-bottom:16px;">
         <p class="text-xs text-secondary" style="font-weight:700; letter-spacing:1.5px; text-transform:uppercase; margin-bottom:8px;">
           Cycle {{ appState.currentCycleNumber }}
         </p>
@@ -201,6 +218,11 @@ export const PreSessionView = {
         <p class="text-sm text-secondary" style="margin-bottom:24px;">
           Last performed: <strong>{{ lastDateStr }}</strong>
         </p>
+        <div v-if="week" class="week-chips" style="margin:0 0 20px;">
+          <span class="week-chip">This week <b>{{ week.workouts }} workout{{ week.workouts === 1 ? '' : 's' }}</b></span>
+          <span class="week-chip"><b>{{ weekTime }}</b> trained</span>
+          <span v-if="rank" class="week-chip">Leaderboard <b>#{{ rank }}</b></span>
+        </div>
         <div style="background:var(--bg-card-alt); border-radius:var(--radius-sm); padding:14px;">
           <p class="text-xs text-muted mb-2" style="font-weight:700; letter-spacing:1px; text-transform:uppercase;">Exercises</p>
           <div v-for="ex in tpl.exercises" :key="ex.id" class="flex items-center gap-2" style="padding:4px 0;">
@@ -360,6 +382,10 @@ export const ActiveSessionView = {
 
     // ── Timer helpers ──────────────────────────────────────────────────────────
     function tickSession() { sessionSecs.value = Math.floor((Date.now() - sessionStart - pausedMs) / 1000); }
+    const ringCircumference = 2 * Math.PI * 92;
+    const ringOffset = computed(() =>
+      ringCircumference * (1 - (phaseSecs.value % 60) / 60));
+
     function tickPhase() { phaseSecs.value = Math.floor((Date.now() - phaseStart) / 1000); }
     function resetPhase() {
       phaseStart = Date.now();
@@ -628,6 +654,7 @@ export const ActiveSessionView = {
     let breakStartedAt = 0;          // so a cancelled extra set gives the rest clock back
 
     async function onReady() {
+      buzz(10);
       // Break between sets of the same exercise belongs to the previous set
       const last = curSets.value[curSets.value.length - 1];
       const restMs = Math.round(phaseSecs.value * 1000);
@@ -640,6 +667,7 @@ export const ActiveSessionView = {
     }
 
     async function onDone() {
+      buzz([12, 40, 12]);
       lastSetDurationMs = Math.round(phaseSecs.value * 1000);
       phase.value = 'data-entry';
       resetPhase();
@@ -799,7 +827,7 @@ export const ActiveSessionView = {
 
     return {
       phase, exIdx, showExList, exercises, curEx, curSets, curSetNum, totalSets, progressGroups, stepNodes, stepLines, setTrack, trackReady, ICON_TICK, ICON_CHEVRON_DOWN,
-      sessionSecs, phaseSecs, fmtSecs, isWarmup,
+      sessionSecs, phaseSecs, fmtSecs, isWarmup, ringCircumference, ringOffset,
       drumMass, drumReps, drumRpe, prevSetData,
       notes, completedSets,
       showEndOverlay, nothingLogged, leaveEmpty, showNotesStep, evalPhase, evalNotes, AFTER_QUESTIONS, afterDone,
@@ -907,7 +935,14 @@ export const ActiveSessionView = {
         <!-- The clock you're watching right now, with the session total under it -->
         <div class="hero-timer">
           <span class="label">{{ isWarmup ? 'Warm-up' : phase==='break' ? 'Rest' : 'Set' }}</span>
-          <span class="hero-time">{{ fmtSecs(phaseSecs) }}</span>
+          <div class="hero-ring-wrap">
+            <svg class="hero-ring" viewBox="0 0 196 196" aria-hidden="true">
+              <circle class="ring-track" cx="98" cy="98" r="92"></circle>
+              <circle class="ring-fill" cx="98" cy="98" r="92"
+                :stroke-dasharray="ringCircumference" :stroke-dashoffset="ringOffset"></circle>
+            </svg>
+            <span class="hero-time">{{ fmtSecs(phaseSecs) }}</span>
+          </div>
           <span class="hero-sub">Session {{ fmtSecs(sessionSecs) }}</span>
         </div>
 

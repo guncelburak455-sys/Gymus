@@ -14,6 +14,7 @@ import {
   getLeaderboard, publishLeaderboardRow, leaveLeaderboard,
   readLeaderboardJoined,
 } from './sync.js';
+import { initials, avatarStyle } from './appearance.js';
 
 const { ref, computed, onMounted } = Vue;
 
@@ -52,6 +53,15 @@ export const LeaderboardView = {
     });
 
     const canJoin = computed(() => !busy.value && displayName.value.trim().length > 0);
+
+    // Top three get a podium (2nd, 1st, 3rd); the rest list below it.
+    const podium = computed(() => rows.value.length >= 3
+      ? [rows.value[1], rows.value[0], rows.value[2]].map(row => ({
+          row, place: rows.value.indexOf(row) + 1,
+          height: [64, 92, 48][rows.value.indexOf(row)],
+        }))
+      : []);
+    const restRows = computed(() => podium.value.length ? rows.value.slice(3) : rows.value);
 
     function formatMinutes(minutes) {
       const h = Math.floor(minutes / 60);
@@ -134,7 +144,7 @@ export const LeaderboardView = {
     return {
       configured, loading, signedOut, joined, rows, userId, busy, error,
       message, confirmingLeave, displayName, myStats, weekLabel, canJoin,
-      formatMinutes, load, join, leave,
+      formatMinutes, load, join, leave, podium, restRows, initials, avatarStyle,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -183,9 +193,19 @@ export const LeaderboardView = {
             Nobody is on the board yet this week.
           </p>
         </div>
-        <div v-for="(row, i) in rows" :key="row.user_id"
-          :class="['card', 'board-row', i === 0 ? 'board-row--first' : '', row.user_id === userId ? 'board-row--own' : '']">
-          <span :class="['board-rank', i === 0 ? 'board-rank--first' : '']">{{ i + 1 }}</span>
+        <div v-if="podium.length" class="podium">
+          <div v-for="p in podium" :key="p.row.user_id"
+            :class="['podium-place', p.place === 1 ? 'podium-place--first' : '']">
+            <span class="avatar avatar--lg" :style="avatarStyle(p.row.display_name)">{{ initials(p.row.display_name) }}</span>
+            <span class="podium-name">{{ p.row.display_name }}{{ p.row.user_id === userId ? ' (you)' : '' }}</span>
+            <span class="podium-time">{{ formatMinutes(p.row.minutes) }}</span>
+            <div class="podium-bar" :style="{ height: p.height + 'px' }">{{ p.place }}</div>
+          </div>
+        </div>
+        <div v-for="(row, i) in restRows" :key="row.user_id"
+          :class="['card', 'board-row', !podium.length && i === 0 ? 'board-row--first' : '', row.user_id === userId ? 'board-row--own' : '']">
+          <span :class="['board-rank', !podium.length && i === 0 ? 'board-rank--first' : '']">{{ (podium.length ? 3 : 0) + i + 1 }}</span>
+          <span class="avatar" :style="avatarStyle(row.display_name)">{{ initials(row.display_name) }}</span>
           <span class="board-name">
             {{ row.display_name }}{{ row.user_id === userId ? ' (you)' : '' }}
             <small>{{ row.workouts }} workout{{ row.workouts === 1 ? '' : 's' }}</small>

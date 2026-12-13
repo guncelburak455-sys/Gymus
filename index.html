@@ -9,6 +9,20 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Gymus">
   <meta name="description" content="Personal gym session tracker — offline and private.">
+  <meta name="theme-color" content="#FAF9F6">
+  <script>
+    // Apply the saved appearance before first paint (see appearance.js)
+    try {
+      var saved = JSON.parse(localStorage.getItem('gymus-appearance') || '{}');
+      var theme = saved.theme === 'dark' || saved.theme === 'light' ? saved.theme
+        : (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.dataset.accent = saved.accent || 'sage';
+      document.documentElement.style.colorScheme = theme;
+      document.querySelector('meta[name="theme-color"]')
+        .setAttribute('content', theme === 'dark' ? '#171512' : '#FAF9F6');
+    } catch (e) { /* defaults are fine */ }
+  </script>
   <title>Gymus</title>
   <link rel="icon"
     href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏋️</text></svg>">
@@ -66,6 +80,40 @@
       --space-4: 16px;
       --space-5: 24px;
       --space-6: 32px;
+    }
+
+    /* Accent colours (menu → Appearance); sage is the default above */
+    html[data-accent="ocean"]      { --accent: #5B84AE; --accent-dark: #3E648C; }
+    html[data-accent="terracotta"] { --accent: #C07856; --accent-dark: #9E5C3D; }
+    html[data-accent="violet"]     { --accent: #8B7BB8; --accent-dark: #6C5A9E; }
+
+    /* Dark theme: same warm neutrals, inverted */
+    html[data-theme="dark"] {
+      --bg: #171512;
+      --bg-card: #211E1A;
+      --bg-card-alt: #2B2721;
+      --text-primary: #F0EBE3;
+      --text-secondary: #A79E93;
+      --text-muted: #6E675E;
+      --accent: #93B189;
+      --accent-dark: #A9C4A0;
+      --accent-warm: #BFA27E;
+      --danger: #D08A7D;
+      --danger-light: #3A2723;
+      --border: #332E27;
+      --border-strong: #453E34;
+      --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.35);
+      --shadow: 0 3px 14px rgba(0, 0, 0, 0.45);
+      --shadow-lg: 0 10px 40px rgba(0, 0, 0, 0.6);
+    }
+
+    html[data-theme="dark"][data-accent="ocean"]      { --accent: #7FA6C9; --accent-dark: #9DBCD8; }
+    html[data-theme="dark"][data-accent="terracotta"] { --accent: #D2926F; --accent-dark: #DFA98C; }
+    html[data-theme="dark"][data-accent="violet"]     { --accent: #A894CC; --accent-dark: #BCAAD9; }
+
+    /* Smooth the flip between themes */
+    body, .shell, .card, .menu-panel, .app-header, .btn, .input, .chat-bubble {
+      transition: background-color 250ms ease, border-color 250ms ease, color 250ms ease;
     }
 
     *,
@@ -522,6 +570,205 @@
       font-size: 18px;
       font-weight: 800;
       font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Appearance picker (menu) ── */
+    .appearance {
+      padding: 16px 8px 4px;
+    }
+
+    .appearance-label {
+      font-size: var(--fs-label);
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      margin-bottom: 10px;
+    }
+
+    .appearance-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .appearance-seg {
+      flex: 1;
+      display: flex;
+      background: var(--bg-card-alt);
+      border-radius: 999px;
+      padding: 3px;
+    }
+
+    .appearance-seg button {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 0;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+
+    .appearance-seg button.active {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .accent-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+      padding: 0;
+    }
+
+    .accent-dot.active {
+      border-color: var(--bg);
+      box-shadow: 0 0 0 2px var(--text-primary);
+    }
+
+    /* ── Avatars (chat, music, leaderboard) ── */
+    .avatar {
+      flex-shrink: 0;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.3px;
+    }
+
+    .avatar--lg {
+      width: 52px;
+      height: 52px;
+      font-size: 18px;
+    }
+
+    .chat-row {
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    /* ── Leaderboard podium ── */
+    .podium {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+
+    .podium-place {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      text-align: center;
+      min-width: 0;
+    }
+
+    .podium-name {
+      font-size: 14px;
+      font-weight: 700;
+      overflow-wrap: anywhere;
+    }
+
+    .podium-time {
+      font-size: 13px;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .podium-bar {
+      width: 100%;
+      border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+      background: var(--bg-card-alt);
+      color: var(--text-secondary);
+      font-weight: 800;
+      font-size: 20px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 10px;
+    }
+
+    .podium-place--first .podium-bar {
+      background: color-mix(in srgb, var(--accent) 30%, var(--bg-card));
+      color: var(--accent-dark);
+    }
+
+    /* ── Pre-session hero ── */
+    .pre-card {
+      background: linear-gradient(160deg,
+        color-mix(in srgb, var(--accent) 16%, var(--bg-card)),
+        var(--bg-card) 58%);
+    }
+
+    .week-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .week-chip {
+      background: var(--bg-card-alt);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .week-chip b {
+      color: var(--text-primary);
+    }
+
+    /* ── Rest clock ring: fills once a minute ── */
+    .hero-ring-wrap {
+      position: relative;
+      width: 196px;
+      height: 196px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: var(--space-2);
+    }
+
+    .hero-ring {
+      position: absolute;
+      inset: 0;
+      transform: rotate(-90deg);
+    }
+
+    .hero-ring circle {
+      fill: none;
+      stroke-width: 5;
+    }
+
+    .hero-ring .ring-track {
+      stroke: var(--bg-card-alt);
+    }
+
+    .hero-ring .ring-fill {
+      stroke: var(--accent);
+      stroke-linecap: round;
+      transition: stroke-dashoffset 900ms linear;
+    }
+
+    .hero-ring-wrap .hero-time {
+      margin-top: 0;
+      font-size: 52px;
     }
 
     /* Fixed-height column: header text, scrolling message list, composer.
@@ -1206,8 +1453,8 @@
 
     /* ── Note area ── */
     .note-area {
-      background: #FFFEF2;
-      border: 1.5px solid #E5DDB0;
+      background: color-mix(in srgb, var(--accent-warm) 10%, var(--bg-card));
+      border: 1.5px solid color-mix(in srgb, var(--accent-warm) 45%, var(--bg-card));
       border-radius: var(--radius-sm);
       padding: var(--space-3) var(--space-4);
       margin: 0 var(--space-4) var(--space-3);
@@ -1821,9 +2068,9 @@
     .an-legend { display: flex; gap: 16px; margin-top: var(--space-2); font-size: 12px; color: var(--text-secondary); }
     .an-legend span { display: inline-flex; align-items: center; gap: 6px; }
     .an-key-line { width: 14px; height: 0; border-top: 2.5px solid var(--accent); border-radius: 2px; }
-    .an-key-line--top { border-top: 2px solid #8A847C; }
-    .an-key-bar { width: 8px; height: 10px; border-radius: 2px; background: rgba(125,155,118,0.22); }
-    .an-key-bar--accent { background: rgba(125,155,118,0.45); }
+    .an-key-line--top { border-top: 2px solid var(--text-secondary); }
+    .an-key-bar { width: 8px; height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+    .an-key-bar--accent { background: color-mix(in srgb, var(--accent) 45%, transparent); }
     .an-title--tight { margin-bottom: 2px; }
     /* Last session's figures: one inner panel, equal cells split by hairlines */
     .an-stats { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; margin-top: var(--space-4); background: var(--bg-card-alt); border-radius: var(--radius-sm); padding: 12px 0; }
@@ -2592,6 +2839,7 @@
     import { MusicView } from './music.js';
     import { ChatView } from './chat.js';
     import { LeaderboardView } from './leaderboard.js';
+    import { ACCENTS, readAppearance, applyAppearance, setAppearance } from './appearance.js';
     import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen, publishLeaderboardStatsIfJoined } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
@@ -2782,9 +3030,13 @@
         async function onSetupSaved() { await loadData(); view.value = 'session'; }
         function onGoSetup() { view.value = 'setup'; }
 
+        const appearance = ref(applyAppearance(readAppearance()));
+        function setTheme(theme) { appearance.value = setAppearance({ theme }); }
+        function setAccent(accent) { appearance.value = setAppearance({ accent }); }
+
         const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', leaderboard: 'Leaderboard', backup: 'Backup' }[view.value]));
 
-        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel };
+        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel, appearance, accents: ACCENTS, setTheme, setAccent };
       },
       template: `
   <div>
@@ -2820,6 +3072,22 @@
             </button>
           </nav>
           <div class="menu-foot">
+            <div class="appearance">
+              <p class="appearance-label">Appearance</p>
+              <div class="appearance-row">
+                <div class="appearance-seg" role="group" aria-label="Theme">
+                  <button :class="{ active: appearance.theme==='system' }" @click="setTheme('system')">System</button>
+                  <button :class="{ active: appearance.theme==='light' }" @click="setTheme('light')">Light</button>
+                  <button :class="{ active: appearance.theme==='dark' }" @click="setTheme('dark')">Dark</button>
+                </div>
+              </div>
+              <div class="appearance-row" role="group" aria-label="Accent colour">
+                <button v-for="a in accents" :key="a.id"
+                  :class="['accent-dot', appearance.accent===a.id && 'active']"
+                  :style="{ background: a.swatch }" :aria-label="a.label" :title="a.label"
+                  @click="setAccent(a.id)"></button>
+              </div>
+            </div>
             <!-- Rarely used: same row as the items above, but smaller and grey -->
             <button :class="['menu-item', 'menu-item--quiet', view==='backup' ? 'active':'']" @click="navigate('backup')">
               <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5 9v9.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></svg> Backup &amp; restore

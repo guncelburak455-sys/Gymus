@@ -10,6 +10,7 @@ import {
   isSyncConfigured, hasStoredSyncSession,
   listMusicPosts, createMusicPost, deleteMusicPost, validateMusicPost,
 } from './sync.js';
+import { initials, avatarStyle } from './appearance.js';
 
 const { ref, computed, onMounted } = Vue;
 
@@ -130,7 +131,7 @@ export const MusicView = {
     return {
       configured, loading, signedOut, posts, busy, error, message,
       confirmingDeleteId, displayName, title, artist, link, note, canPost,
-      load, share, canDelete, remove, dateLabel,
+      load, share, canDelete, remove, dateLabel, initials, avatarStyle,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -190,7 +191,10 @@ export const MusicView = {
           </div>
           <p v-if="post.artist" class="text-sm text-secondary">{{ post.artist }}</p>
           <p v-if="post.note" class="music-post-note">{{ post.note }}</p>
-          <p class="text-xs text-secondary mt-2">{{ post.display_name }} · {{ dateLabel(post) }}</p>
+          <p class="text-xs text-secondary mt-2" style="display:flex; align-items:center; gap:8px;">
+            <span class="avatar" style="width:26px; height:26px; font-size:11px;" :style="avatarStyle(post.display_name)">{{ initials(post.display_name) }}</span>
+            <span>{{ post.display_name }} · {{ dateLabel(post) }}</span>
+          </p>
           <div class="flex gap-2 mt-4">
             <a v-if="post.link" class="btn btn-ghost btn-sm music-link"
               :href="post.link" target="_blank" rel="noopener noreferrer">Open link ↗</a>

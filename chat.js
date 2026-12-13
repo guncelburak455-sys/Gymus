@@ -10,6 +10,7 @@ import {
   listChatMessages, sendChatMessage, deleteChatMessage,
   subscribeChatMessages, markChatSeen, validateChatMessage,
 } from './sync.js';
+import { initials, avatarStyle } from './appearance.js';
 
 const { ref, computed, onMounted, onUnmounted, nextTick } = Vue;
 
@@ -157,7 +158,7 @@ export const ChatView = {
     return {
       configured, loading, signedOut, messages, userId, busy, error,
       confirmingDeleteId, displayName, needsName, draft, canSend, listEl,
-      send, canDelete, remove, timeLabel, onListScroll,
+      send, canDelete, remove, timeLabel, onListScroll, initials, avatarStyle,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -191,6 +192,7 @@ export const ChatView = {
         <div ref="listEl" class="chat-list" @scroll="onListScroll">
           <div v-for="message in messages" :key="message.id"
             :class="['chat-row', message.user_id === userId ? 'chat-row--own' : '']">
+            <span v-if="message.user_id !== userId" class="avatar" :style="avatarStyle(message.display_name)">{{ initials(message.display_name) }}</span>
             <div :class="['chat-bubble', message.user_id === userId ? 'chat-bubble--own' : '']">
               <p v-if="message.user_id !== userId" class="chat-name">{{ message.display_name }}</p>
               <p class="chat-body">{{ message.body }}</p>

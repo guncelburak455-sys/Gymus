@@ -19,6 +19,13 @@ are backed by the CSS tokens in `index.html` (`:root`).
 
 ## Colour
 
+Dark theme (`html[data-theme="dark"]`) inverts the same warm neutrals;
+accent colours (sage default, ocean, terracotta, violet) swap only
+`--accent`/`--accent-dark`. Both are per-device choices in the menu
+(Appearance), applied before first paint by the inline script in
+`index.html` and kept in sync by `appearance.js`. Chart colours are read
+from the CSS tokens when a chart is built.
+
 | Token | Use |
 | --- | --- |
 | `--bg` | Page background |
