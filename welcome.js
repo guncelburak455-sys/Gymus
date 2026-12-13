@@ -1,16 +1,13 @@
-// welcome.js — 30-second motivation trailer for invited friends.
+// welcome.js — motivation trailer for invited friends.
 //
 // Shown once per device after sign-in (localStorage flag), replayable from
 // Settings. Browsers block audio autoplay, so the trailer starts from a
-// "Hazır mısın?" tap. Music: the official 30-second Apple preview of
-// Stan Christ — Trepidation, streamed from Apple; no copy is hosted here.
+// "Hazır mısın?" tap; the rotate-phone warning comes first. Music: the
+// official 30-second Apple preview of Stan Christ — Trepidation, played
+// twice with a fade-out. Backdrop: the official video, muted, preloaded
+// behind the start screen so any pre-roll ad runs before the trailer.
 
-const SONG_URL = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/18/55/e4/1855e446-4fef-ef6d-1550-b1380eae3368/mzaf_13773117621680443736.plus.aac.p.m4a';
-// Official video, muted as the backdrop; the song itself plays from Apple.
-const VIDEO_EMBED = 'https://www.youtube-nocookie.com/embed/ZFspOYo8wWQ'
-  + '?autoplay=1&mute=1&controls=0&modestbranding=1&playsinline=1&rel=0&loop=1&playlist=ZFspOYo8wWQ';
-
-const { ref, onUnmounted } = Vue;
+const { ref, onMounted, onUnmounted } = Vue;
 
 export const WELCOME_SEEN_KEY = 'gymus-welcome-v1';
 
@@ -21,17 +18,22 @@ export function markWelcomeSeen() {
   try { localStorage.setItem(WELCOME_SEEN_KEY, '1'); } catch { /* ignore */ }
 }
 
+const SONG_URL = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/18/55/e4/1855e446-4fef-ef6d-1550-b1380eae3368/mzaf_13773117621680443736.plus.aac.p.m4a';
+const VIDEO_ID = 'ZFspOYo8wWQ';
+const DURATION = 45;
+
 // [seconds from start, line]
 const SCENES = [
-  [0, 'Burada bahane yok.'],
-  [4, 'Yorgunluk bir his.'],
-  [8, 'Vazgeçmek bir seçim.'],
-  [13, 'Sen seçimi çoktan yaptın.'],
-  [18, 'Her set. Her hafta.'],
-  [23, 'Birlikte.'],
-  [27, 'GYMUS'],
+  [0, 'Kimse seni kurtarmaya gelmeyecek.'],
+  [5, 'Bahanelerin kimseyi ilgilendirmiyor.'],
+  [10, 'Ağrı geçecek.'],
+  [15, 'Vazgeçersen o kalacak.'],
+  [20, 'Disiplin, motivasyon bittiğinde başlar.'],
+  [26, 'Her set bir söz.'],
+  [31, 'Her hafta bir savaş.'],
+  [36, 'Ya kalkarsın, ya silinirsin.'],
+  [41, 'GYMUS'],
 ];
-const DURATION = 30;
 
 export const WelcomeTrailer = {
   emits: ['done'],
@@ -41,21 +43,51 @@ export const WelcomeTrailer = {
     const final = ref(false);
     let timers = [];
     let audio = null;
+    let fadeTimer = null;
+    let player = null;
 
     function clearTimers() { timers.forEach(clearTimeout); timers = []; }
     function finish() {
       clearTimers();
+      clearInterval(fadeTimer);
       if (audio) { audio.pause(); audio = null; }
+      try { player?.destroy(); } catch { /* ignore */ }
       markWelcomeSeen();
       emit('done');
     }
 
+    // Preload the muted video behind the start screen: if YouTube serves a
+    // pre-roll ad, it plays (muted, hidden) while the rotate warning shows.
+    onMounted(() => {
+      const mount = () => {
+        if (!window.YT?.Player) return;
+        player = new window.YT.Player('welcome-video', {
+          videoId: VIDEO_ID,
+          playerVars: {
+            autoplay: 1, mute: 1, controls: 0, modestbranding: 1,
+            playsinline: 1, rel: 0, loop: 1, playlist: VIDEO_ID,
+          },
+          events: { onReady: e => { e.target.mute(); e.target.playVideo(); } },
+        });
+      };
+      if (window.YT?.Player) mount();
+      else {
+        const tag = document.createElement('script');
+        tag.src = 'https://www.youtube.com/iframe_api';
+        document.head.appendChild(tag);
+        const prev = window.onYouTubeIframeAPIReady;
+        window.onYouTubeIframeAPIReady = () => { prev?.(); mount(); };
+      }
+    });
+
     async function start() {
       started.value = true;
       try { navigator.vibrate?.(30); } catch { /* ignore */ }
+      try { player?.seekTo(0, true); player?.playVideo(); } catch { /* ignore */ }
       try {
         audio = new Audio(SONG_URL);
         audio.volume = 1;
+        audio.loop = true; // 30s preview fills the 45s trailer, then fades
         await audio.play();
       } catch { /* trailer still runs silent */ }
       for (const [at, text] of SCENES) {
@@ -65,21 +97,34 @@ export const WelcomeTrailer = {
           try { navigator.vibrate?.(final.value ? [40, 30, 80] : 12); } catch { /* ignore */ }
         }, at * 1000));
       }
+      // Fade the song out over the last five seconds.
+      timers.push(setTimeout(() => {
+        fadeTimer = setInterval(() => {
+          if (!audio) { clearInterval(fadeTimer); return; }
+          audio.volume = Math.max(0, audio.volume - 0.04);
+          if (audio.volume <= 0) clearInterval(fadeTimer);
+        }, 200);
+      }, (DURATION - 5) * 1000));
       timers.push(setTimeout(finish, DURATION * 1000));
     }
 
-    onUnmounted(() => { clearTimers(); if (audio) audio.pause(); });
-    return { started, line, final, start, finish, VIDEO_EMBED };
+    onUnmounted(() => {
+      clearTimers();
+      clearInterval(fadeTimer);
+      if (audio) audio.pause();
+      try { player?.destroy(); } catch { /* ignore */ }
+    });
+    return { started, line, final, start, finish };
   },
   template: `
-    <div class="welcome-overlay">
-      <iframe v-if="started" class="welcome-video" :src="VIDEO_EMBED"
-        title="" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>
-      <div v-if="started" class="welcome-shade"></div>
+    <div :class="['welcome-overlay', started ? 'welcome-overlay--started' : '']">
+      <div class="welcome-video-wrap"><div id="welcome-video"></div></div>
+      <div class="welcome-shade"></div>
       <button class="welcome-skip" @click="finish">Geç</button>
       <template v-if="!started">
         <p class="welcome-logo">Gym<span>us</span></p>
         <p class="welcome-sub">Bu kapı herkese açılmaz.</p>
+        <p class="welcome-rotate">📱 Telefonu yatay çevir, sesi aç.</p>
         <button class="btn btn-accent welcome-start" @click="start">Hazır mısın?</button>
       </template>
       <template v-else>
