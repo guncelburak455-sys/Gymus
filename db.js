@@ -103,7 +103,10 @@ async function applySnapshot(data) {
   await db.transaction('rw', SNAPSHOT_TABLES.map(t => db[t]), async () => {
     for (const t of SNAPSHOT_TABLES) {
       await db[t].clear();
-      if (data[t]?.length) await db[t].bulkAdd(data[t]);
+      // plain(): callers may hand us Vue reactive Proxies (e.g. the restore
+      // confirmation holds the parsed backup in a ref); IndexedDB's structured
+      // clone rejects Proxies on iOS Safari with a DataCloneError.
+      if (data[t]?.length) await db[t].bulkAdd(plain(data[t]));
     }
   });
 }
