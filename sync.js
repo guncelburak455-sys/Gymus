@@ -290,6 +290,90 @@ export async function createInviteCode() {
   return code;
 }
 
+// ── Shared music board ───────────────────────────────────────────────────────
+// Song recommendations + notes from every signed-in user, visible to all of
+// them (supabase/music.sql). Deliberately separate from the workout snapshot:
+// posts are shared, training data never is. Display names are typed by the
+// poster so email addresses stay private.
+
+export const MUSIC_LIMITS = { displayName: 40, title: 120, artist: 120, link: 500, note: 500 };
+
+// Pure validation/normalisation, unit-tested in Node. Returns
+// { value } ready to insert, or { error } with a user-facing message.
+export function validateMusicPost(input = {}) {
+  const clean = (v, max) => String(v ?? '').trim().slice(0, max);
+  const display_name = clean(input.displayName ?? input.display_name, MUSIC_LIMITS.displayName);
+  const title = clean(input.title, MUSIC_LIMITS.title);
+  const artist = clean(input.artist, MUSIC_LIMITS.artist);
+  const note = clean(input.note, MUSIC_LIMITS.note);
+  let link = clean(input.link, MUSIC_LIMITS.link);
+
+  if (!display_name) return { error: 'Add your name so friends know who recommended it.' };
+  if (!title) return { error: 'Add the song title.' };
+  if (link) {
+    // Forgive a missing scheme ("open.spotify.com/…"), reject anything that
+    // is not plain http(s) so a post can never carry a javascript: link.
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(link)) link = 'https://' + link;
+    let url;
+    try { url = new URL(link); } catch { return { error: 'That link does not look valid.' }; }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return { error: 'Only http(s) links can be shared.' };
+    }
+    link = url.toString();
+  }
+  return { value: { display_name, title, artist, link, note } };
+}
+
+function musicError(err, fallback) {
+  const msg = err?.message || '';
+  // Table not created yet (supabase/music.sql not run on this deployment).
+  if (err?.code === '42P01' || err?.code === 'PGRST205' || /gymus_music_posts/.test(msg)) {
+    return 'The music board is not set up on the server yet.';
+  }
+  return readableError(err, fallback);
+}
+
+export async function listMusicPosts() {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const [{ data: posts, error }, { data: adminRow }] = await Promise.all([
+    supabase.from('gymus_music_posts')
+      .select('id, user_id, display_name, title, artist, link, note, created_at')
+      .order('created_at', { ascending: false })
+      .limit(100),
+    supabase.from('gymus_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
+  ]);
+  if (error) throw new Error(musicError(error, 'Could not load the music board.'));
+  return { posts: posts || [], userId: user.id, isAdmin: Boolean(adminRow) };
+}
+
+export async function createMusicPost(input) {
+  const { value, error: invalid } = validateMusicPost(input);
+  if (invalid) throw new Error(invalid);
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_music_posts')
+    .insert({ user_id: user.id, ...value })
+    .select('id, user_id, display_name, title, artist, link, note, created_at')
+    .single();
+  if (error) throw new Error(musicError(error, 'Could not share your recommendation.'));
+  return data;
+}
+
+// RLS lets owners delete their own posts and admins delete any post; a
+// delete that matches no row means it was not ours to remove.
+export async function deleteMusicPost(id) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_music_posts')
+    .delete().eq('id', id).select('id');
+  if (error) throw new Error(musicError(error, 'Could not delete the recommendation.'));
+  if (!data?.length) throw new Error('That recommendation could not be deleted.');
+}
+
 // ── Snapshot access (lazy db.js) ─────────────────────────────────────────────
 let dbPromise = null;
 function loadDb() {

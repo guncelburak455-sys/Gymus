@@ -311,6 +311,49 @@
       color: var(--text-secondary);
     }
 
+    /* ── Music board ── */
+    .music-form-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--text-primary);
+      margin-bottom: 12px;
+    }
+
+    .music-post-title {
+      font-size: 17px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--text-primary);
+      overflow-wrap: anywhere;
+    }
+
+    .music-note-icon {
+      flex-shrink: 0;
+      color: var(--accent-dark);
+      display: flex;
+    }
+
+    .music-post-note {
+      margin-top: 8px;
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--text-primary);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    /* Post actions share the row instead of stretching full width */
+    .music-link {
+      flex: 1;
+      text-decoration: none;
+    }
+
+    .music-refresh {
+      width: auto;
+      min-height: 36px;
+      padding: 8px 14px;
+    }
+
 
     /* ── Main content area ── */
     .main-content {
@@ -2354,14 +2397,15 @@
     import { SetupView, ImportExportView } from './setup.js';
     import { SessionView } from './session.js';
     import { AnalyticsView } from './analytics.js';
+    import { MusicView } from './music.js';
     import { isSyncConfigured, hasStoredSyncSession, syncNow } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
     const App = {
-      components: { SetupView, SessionView, AnalyticsView, ImportExportView, DrumPicker, SetIndicator },
+      components: { SetupView, SessionView, AnalyticsView, MusicView, ImportExportView, DrumPicker, SetIndicator },
       setup() {
-        const view = ref('session');   // 'session' | 'setup' | 'analytics' | 'backup'
+        const view = ref('session');   // 'session' | 'setup' | 'analytics' | 'music' | 'backup'
         // ── Push menu (drawer) ──
         const drawerW = ref(Math.min(280, Math.round(window.innerWidth * 0.8)));
         const drawerX = ref(0);        // px the shell is pushed right
@@ -2517,7 +2561,7 @@
         async function onSetupSaved() { await loadData(); view.value = 'session'; }
         function onGoSetup() { view.value = 'setup'; }
 
-        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', backup: 'Backup' }[view.value]));
+        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', backup: 'Backup' }[view.value]));
 
         return { shellReady, view, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel };
       },
@@ -2542,6 +2586,9 @@
             </button>
             <button :class="['menu-item', view==='analytics' ? 'active':'']" @click="navigate('analytics')">
               <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l5-5 4 3 7-7"/><path d="M15 8h5v5"/></svg> Progress
+            </button>
+            <button :class="['menu-item', view==='music'     ? 'active':'']" @click="navigate('music')">
+              <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg> Music
             </button>
           </nav>
           <div class="menu-foot">
@@ -2595,6 +2642,9 @@
             key="analytics"
             :templates="templates"
           />
+          <div v-else-if="view==='music'" key="music" class="main-content">
+            <MusicView @go-backup="navigate('backup')" />
+          </div>
           <div v-else-if="view==='backup'" key="backup" class="main-content">
             <ImportExportView :active-template-id="appState?.activeSessionLog?.templateId ?? null" />
           </div>

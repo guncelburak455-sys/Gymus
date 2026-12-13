@@ -1,7 +1,7 @@
 // Tests for the pure sync helpers. Run: node --test sync.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex } from './sync.js';
+import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost } from './sync.js';
 
 test('canonicalStringify ignores object key order', () => {
   const a = { programs: [{ id: 1, name: 'A' }], sessionLogs: [] };
@@ -90,4 +90,48 @@ test('sha256Hex matches the known SHA-256 of "abc"', async () => {
   assert.equal(
     await sha256Hex('abc'),
     'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('validateMusicPost trims fields and keeps a valid post', () => {
+  const { value, error } = validateMusicPost({
+    displayName: '  Burak ', title: '  Eye of the Tiger ', artist: ' Survivor ',
+    link: 'https://open.spotify.com/track/abc', note: ' Leg day. ',
+  });
+  assert.equal(error, undefined);
+  assert.deepEqual(value, {
+    display_name: 'Burak', title: 'Eye of the Tiger', artist: 'Survivor',
+    link: 'https://open.spotify.com/track/abc', note: 'Leg day.',
+  });
+});
+
+test('validateMusicPost requires a name and a song title', () => {
+  assert.match(validateMusicPost({ title: 'Song' }).error, /name/);
+  assert.match(validateMusicPost({ displayName: 'Burak' }).error, /title/);
+  assert.match(validateMusicPost({ displayName: '  ', title: '  ' }).error, /name/);
+});
+
+test('validateMusicPost forgives a missing link scheme', () => {
+  const { value } = validateMusicPost({
+    displayName: 'Burak', title: 'Song', link: 'open.spotify.com/track/abc',
+  });
+  assert.equal(value.link, 'https://open.spotify.com/track/abc');
+});
+
+test('validateMusicPost rejects non-http links', () => {
+  for (const link of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.com/x']) {
+    assert.match(
+      validateMusicPost({ displayName: 'Burak', title: 'Song', link }).error,
+      /http/);
+  }
+});
+
+test('validateMusicPost caps field lengths', () => {
+  const { value } = validateMusicPost({
+    displayName: 'n'.repeat(80), title: 't'.repeat(200),
+    artist: 'a'.repeat(200), note: 'x'.repeat(900),
+  });
+  assert.equal(value.display_name.length, 40);
+  assert.equal(value.title.length, 120);
+  assert.equal(value.artist.length, 120);
+  assert.equal(value.note.length, 500);
 });
