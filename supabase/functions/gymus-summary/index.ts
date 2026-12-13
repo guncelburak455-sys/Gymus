@@ -9,7 +9,7 @@
 // (injected by the platform, never exposed) and returns only recent session
 // summaries, not the whole snapshot.
 
-const READ_KEY = Deno.env.get("GYMUS_READ_KEY") ?? "";
+const READ_KEY = (Deno.env.get("GYMUS_READ_KEY") ?? "").trim();
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 
@@ -25,7 +25,8 @@ async function sha256(text) {
   return new Uint8Array(digest);
 }
 
-async function keyMatches(provided) {
+async function keyMatches(providedRaw) {
+  const provided = (providedRaw ?? "").trim();
   if (!READ_KEY || !provided) return false;
   const [a, b] = await Promise.all([sha256(provided), sha256(READ_KEY)]);
   let diff = 0;
