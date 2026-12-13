@@ -23,6 +23,8 @@ Gymus is a Progressive Web App built for one person and one phone. Add it to you
 - **Offline first.** A service worker caches every asset; nothing is sent to a server unless you enable the optional cloud sync and sign in.
 - **Backup.** Export all data as JSON and import it again on another device.
 - **Optional cloud sync.** Opt-in Supabase sync keeps one snapshot per account and asks before overwriting when two devices diverge. Off by default.
+- **Invite-only multi-user hosting.** One deployment can host several people on a single Supabase project: sign-ups require a single-use invite code that only an admin can create, enforced server-side by an Auth hook, and Row Level Security keeps every account's data separate.
+- **Connect Muse.** Each user can generate a personal read-only key and copy a visible, key-free prompt that walks their Muse through connecting to a summary endpoint — so an AI assistant can check training and keep them accountable without ever being able to change data.
 
 ## UI & UX
 
@@ -58,7 +60,8 @@ After tapping *Done*, three full-screen cards follow one another. Swipe the drum
 
 ## Getting started
 
-**Live app: <https://atillaoezdemir.github.io/Gymus/>**
+**Live app (this fork, with sync + invites): <https://guncelburak455-sys.github.io/Gymus/>**
+Original upstream app: <https://atillaoezdemir.github.io/Gymus/>
 
 1. Open the link above in **Safari** on your iPhone.
 2. Tap **Share → Add to Home Screen**.
@@ -76,6 +79,23 @@ Sync is off unless you set it up and sign in on the **Backup & restore** screen.
 4. Deploy as usual, open **Backup & restore → Cloud sync**, create an account with email + password, and sign in on each device. Email + password is used on purpose: magic links and OAuth redirects land in Safari instead of the home-screen app. If email confirmation is enabled in Supabase Auth settings, confirm once from your inbox in a browser, then sign in inside Gymus — or disable "Confirm email" for a personal deployment.
 
 If two devices change data between syncs, Gymus stops and asks which copy to keep instead of overwriting silently. Sync never runs during an active session.
+
+## Invite-only multi-user + Connect Muse
+
+On top of plain sync, this fork can host friends on the same Supabase project without opening sign-ups to the public:
+
+1. Run [`supabase/schema.sql`](supabase/schema.sql), then [`supabase/multiuser.sql`](supabase/multiuser.sql) in the SQL Editor. The second script adds admin/invite/read-key tables with RLS and seeds the project's existing sole user as the admin.
+2. In **Authentication → Hooks**, enable the **Before User Created** hook with the Postgres function `public.hook_require_invite_code`. From then on, account creation without a valid, unused, unexpired invite code is rejected by the server — even if someone bypasses the app UI and calls the Auth API directly.
+3. Deploy the read-only summary endpoint from [`supabase/functions/gymus-summary/index.ts`](supabase/functions/gymus-summary/index.ts) as an Edge Function named `gymus-summary` with **Verify JWT off** (it does its own key check).
+4. The admin creates single-use invite codes (valid 30 days) under **Backup & restore → Invite a friend** and sends a friend the app link plus a code. Only admins see that section, and RLS enforces it server-side.
+
+Each signed-in user then finds **Connect Muse** on the same screen:
+
+- **Generate key** creates a personal read-only key. Only its SHA-256 hash is stored; the key itself is shown once and can be rotated or revoked at any time.
+- Below it, a **visible prompt** can be copied and pasted to the user's Muse. The prompt contains no key and nothing secret — it tells Muse to open a dedicated chat, ask for the key through a secure card (never in chat), connect to `GET /functions/v1/gymus-summary` with the key in the `x-api-key` header, test the connection, and offer next-day training checks plus a weekly summary.
+- The endpoint resolves the key to its owner and returns only that user's summary: programme and session names, current cycle, and the last 28 days of workouts (date, duration, sets, weights/reps/RPE, notes and check-in answers). There is no write path.
+
+Security notes: invite codes and read keys are stored only as hashes; the publishable/anon key in `sync-config.js` is safe to expose only because RLS is enabled on every table; the service-role key never ships in the app. Data is not end-to-end encrypted — whoever controls the Supabase project or an account can read that account's snapshot, so use strong unique passwords and enable 2FA.
 
 ## For developers
 
@@ -97,7 +117,7 @@ Then open <http://localhost:8000>. Service workers need `localhost` or HTTPS, so
 | Storage | Dexie.js on IndexedDB |
 | Charts | Chart.js |
 | Offline | `manifest.json` + hand-written `service-worker.js` |
-| Sync (optional) | Supabase (Postgres + Auth, snapshot per user) |
+| Sync (optional) | Supabase (Postgres + Auth + Edge Functions, snapshot per user) |
 | Font | Inter |
 
 ## Project structure
@@ -109,9 +129,11 @@ setup.js            Cycle configuration, editing and JSON import/export
 analytics.js        Exercise and session charts, session log browser
 components.js       Drum picker, set indicator, stopwatch
 db.js               Dexie schema, data access and whole-database snapshots
-sync.js             Optional opt-in Supabase cloud sync (snapshot based)
+sync.js             Optional opt-in Supabase cloud sync, invites, read keys, Muse prompt
 sync-config.js      Supabase URL + anon key (empty = sync off)
 supabase/schema.sql Sync table + Row Level Security policies
+supabase/multiuser.sql Admins, invites, read keys + invite Auth hook
+supabase/functions/gymus-summary/ Read-only training summary Edge Function
 service-worker.js   Offline cache (bump CACHE_NAME on every release)
 manifest.json       PWA manifest
 gymus.md            Full product specification
@@ -121,7 +143,8 @@ docs/screenshots/   Images used in this README
 ## Data and privacy
 
 - Everything is stored in IndexedDB in your browser. By default there is no account, no server and no analytics.
-- If you enable the optional cloud sync and sign in, a snapshot of your data is stored in your own Supabase project, protected by Row Level Security. Signing out stops syncing; the local copy stays on the device.
+- If you enable the optional cloud sync and sign in, a snapshot of your data is stored in the deployment's Supabase project, protected by Row Level Security so other accounts cannot read it. Signing out stops syncing; the local copy stays on the device.
+- A Connect Muse read key lets whoever holds it read your training summary until you rotate or revoke it. It cannot change or delete anything.
 - On startup Gymus asks the browser for persistent storage so iOS is less likely to evict your data.
 - Deleting the home-screen app or clearing Safari website data deletes your local history. **Export a JSON backup regularly** from the Backup screen, or enable cloud sync.
 
