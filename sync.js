@@ -160,10 +160,25 @@ export async function getSyncSession() {
   return data.session;
 }
 
-export async function signUpForSync(email, password) {
+export function normalizeInviteCode(code) {
+  return (code || '').replace(/\s/g, '').toUpperCase();
+}
+
+export async function sha256Hex(text) {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function signUpForSync(email, password, inviteCode = '') {
   const supabase = await getClient();
   if (!supabase) throw new Error('Cloud sync is not configured in this build.');
-  const { data, error } = await supabase.auth.signUp({ email, password });
+  // The invite code rides in user_metadata; the Before User Created hook
+  // (supabase/multiuser.sql) rejects sign-ups without a valid one.
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { data: { invite_code: normalizeInviteCode(inviteCode) } },
+  });
   if (error) throw new Error(readableError(error, 'Could not create the account.'));
   // With email confirmation enabled there is no session yet; the user
   // confirms in a browser, then signs in here with the password.
@@ -185,6 +200,77 @@ export async function signOutOfSync() {
   if (error) throw new Error(readableError(error, 'Could not sign out.'));
   // Sync metadata is kept (guarded by user id) so signing back in as the
   // same user resumes cleanly instead of looking like a new device.
+}
+
+// ── Connect Muse: per-user read keys + admin invites ────────────────────────
+// A read key lets the owner's assistant fetch the training summary from the
+// gymus-summary Edge Function. Only its SHA-256 hash is stored; the key
+// itself is shown once at creation. Rotating or revoking kills the old key.
+function randomToken(byteCount) {
+  const bytes = new Uint8Array(byteCount);
+  globalThis.crypto.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function requireSessionUser(supabase) {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error(readableError(error, 'Could not check your sign-in.'));
+  if (!data.session) throw new Error('Sign in first.');
+  return data.session.user;
+}
+
+export async function getReadKeyStatus() {
+  const supabase = await getClient();
+  if (!supabase) return { hasKey: false, isAdmin: false };
+  const user = await requireSessionUser(supabase);
+  const [{ data: keyRow }, { data: adminRow }] = await Promise.all([
+    supabase.from('gymus_read_keys').select('created_at, updated_at').eq('user_id', user.id).maybeSingle(),
+    supabase.from('gymus_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
+  ]);
+  return { hasKey: Boolean(keyRow), updatedAt: keyRow?.updated_at ?? null, isAdmin: Boolean(adminRow) };
+}
+
+export async function createReadKey() {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const key = 'gymus_' + randomToken(32);
+  const { error } = await supabase.from('gymus_read_keys').upsert({
+    user_id: user.id,
+    key_hash: await sha256Hex(key),
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(readableError(error, 'Could not create the key.'));
+  return key;
+}
+
+export async function revokeReadKey() {
+  const supabase = await getClient();
+  if (!supabase) return;
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_read_keys').delete().eq('user_id', user.id);
+  if (error) throw new Error(readableError(error, 'Could not revoke the key.'));
+}
+
+// Admins mint single-use invite codes (30 days). Only the hash is stored.
+export async function createInviteCode() {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const pick = () => {
+    const bytes = new Uint8Array(4);
+    globalThis.crypto.getRandomValues(bytes);
+    return [...bytes].map(b => alphabet[b % alphabet.length]).join('');
+  };
+  const code = `GYM-${pick()}-${pick()}`;
+  const { error } = await supabase.from('gymus_invites').insert({
+    code_hash: await sha256Hex(normalizeInviteCode(code)),
+    created_by: user.id,
+    expires_at: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  if (error) throw new Error(readableError(error, 'Could not create an invite code.'));
+  return code;
 }
 
 // ── Snapshot access (lazy db.js) ─────────────────────────────────────────────

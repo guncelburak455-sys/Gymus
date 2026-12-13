@@ -1,7 +1,7 @@
 // Tests for the pure sync helpers. Run: node --test sync.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalStringify, hashSnapshot, decideSync } from './sync.js';
+import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex } from './sync.js';
 
 test('canonicalStringify ignores object key order', () => {
   const a = { programs: [{ id: 1, name: 'A' }], sessionLogs: [] };
@@ -78,4 +78,16 @@ test('decideSync: both changed → conflict', () => {
 
 test('decideSync: cloud revision went backwards → conflict', () => {
   assert.equal(decideSync({ ...base, localHash: 'synced', remoteRevision: 2 }), 'conflict');
+});
+
+test('normalizeInviteCode uppercases and strips spaces', () => {
+  assert.equal(normalizeInviteCode(' gym-ab12-cd34 '), 'GYM-AB12-CD34');
+  assert.equal(normalizeInviteCode(''), '');
+  assert.equal(normalizeInviteCode(null), '');
+});
+
+test('sha256Hex matches the known SHA-256 of "abc"', async () => {
+  assert.equal(
+    await sha256Hex('abc'),
+    'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });

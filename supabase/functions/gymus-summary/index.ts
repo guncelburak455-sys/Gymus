@@ -1,11 +1,13 @@
 // gymus-summary — read-only training summary for the owner's assistant.
 //
-// Auth: a dedicated API key in the `x-api-key` header, compared in constant
-// time against the GYMUS_READ_KEY function secret. No Supabase JWT is used
-// (deploy with "Verify JWT" OFF); the key grants read access to this summary
-// only — there is no write path here. Revoke by changing the secret.
+// Auth: a per-user read key in the `x-api-key` header. The app generates the
+// key and stores only its SHA-256 hash in public.gymus_read_keys; the hash
+// identifies whose summary to return. The legacy GYMUS_READ_KEY function
+// secret still works and maps to the (first) admin's row. No Supabase JWT is
+// used (deploy with "Verify JWT" OFF); a key grants read access to this
+// summary only — there is no write path here.
 //
-// Data: reads the single row of public.gymus_sync with the service role
+// Data: reads the key owner's row of public.gymus_sync with the service role
 // (injected by the platform, never exposed) and returns only recent session
 // summaries, not the whole snapshot.
 
@@ -34,6 +36,34 @@ async function keyMatches(providedRaw) {
   return diff === 0;
 }
 
+async function sha256Hex(text) {
+  return [...(await sha256(text))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function restGet(path) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}` },
+  });
+  if (!res.ok) return null;
+  return res.json();
+}
+
+// Resolve the presented key to a user id, or null when it matches nobody.
+async function resolveKeyOwner(providedRaw) {
+  const provided = (providedRaw ?? "").trim();
+  if (!provided) return null;
+  const hash = await sha256Hex(provided);
+  const keyRows = await restGet(
+    `gymus_read_keys?select=user_id&key_hash=eq.${hash}&limit=1`,
+  );
+  if (Array.isArray(keyRows) && keyRows[0]?.user_id) return keyRows[0].user_id;
+  if (await keyMatches(provided)) {
+    const admins = await restGet("gymus_admins?select=user_id&order=created_at.asc&limit=1");
+    if (Array.isArray(admins) && admins[0]?.user_id) return admins[0].user_id;
+  }
+  return null;
+}
+
 function summarizeSession(log, nameById) {
   const exercises = (log.exerciseLogs || [])
     .map((el) => ({
@@ -57,20 +87,16 @@ function summarizeSession(log, nameById) {
 
 Deno.serve(async (req) => {
   if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
-  if (!(await keyMatches(req.headers.get("x-api-key") ?? ""))) {
-    return json({ error: "unauthorized" }, 401);
-  }
   if (!SUPABASE_URL || !SERVICE_KEY) return json({ error: "not configured" }, 500);
 
-  const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/gymus_sync?select=data,revision,updated_at`,
-    { headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}` } },
+  const ownerId = await resolveKeyOwner(req.headers.get("x-api-key") ?? "");
+  if (!ownerId) return json({ error: "unauthorized" }, 401);
+
+  const rows = await restGet(
+    `gymus_sync?select=data,revision,updated_at&user_id=eq.${ownerId}&limit=1`,
   );
-  if (!res.ok) return json({ error: "database read failed" }, 502);
-  const rows = await res.json();
-  if (!Array.isArray(rows) || rows.length !== 1) {
-    return json({ error: "expected exactly one sync row" }, 409);
-  }
+  if (!Array.isArray(rows)) return json({ error: "database read failed" }, 502);
+  if (rows.length !== 1) return json({ error: "no synced data for this key yet" }, 404);
 
   const { data, revision, updated_at } = rows[0];
   const nameById = new Map((data.sessionTemplates || []).map((t) => [t.id, t.name]));

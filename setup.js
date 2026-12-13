@@ -8,7 +8,8 @@ import {
 import { DrumPicker, vFooterSpace } from './components.js';
 import {
   isSyncConfigured, hasStoredSyncSession, getSyncSession,
-  signUpForSync, signInForSync, signOutOfSync, syncNow, readSyncMeta
+  signUpForSync, signInForSync, signOutOfSync, syncNow, readSyncMeta,
+  getReadKeyStatus, createReadKey, revokeReadKey, createInviteCode
 } from './sync.js';
 
 const { ref, computed, reactive, watch, onMounted } = Vue;
@@ -133,6 +134,11 @@ const CloudSync = {
     const error = ref('');
     const conflict = ref(false);
     const lastSyncedAt = ref(readSyncMeta()?.syncedAt || null);
+    const inviteCode = ref('');
+    const hasReadKey = ref(false);
+    const isAdmin = ref(false);
+    const shownKey = ref('');
+    const shownInvite = ref('');
 
     const lastSyncedLabel = computed(() => lastSyncedAt.value
       ? 'Last synced ' + new Date(lastSyncedAt.value).toLocaleString()
@@ -168,6 +174,68 @@ const CloudSync = {
       }
     }
 
+    async function refreshAccountExtras() {
+      try {
+        const status = await getReadKeyStatus();
+        hasReadKey.value = status.hasKey;
+        isAdmin.value = status.isAdmin;
+      } catch { /* extras are optional; sync errors surface elsewhere */ }
+    }
+
+    async function generateKey() {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        shownKey.value = await createReadKey();
+        hasReadKey.value = true;
+        message.value = 'Copy this key now and give it to your Muse. It will not be shown again.';
+      } catch (err) {
+        error.value = err.message || 'Could not create the key.';
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    async function revokeKey() {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        await revokeReadKey();
+        hasReadKey.value = false;
+        shownKey.value = '';
+        message.value = 'Muse access revoked. The old key no longer works.';
+      } catch (err) {
+        error.value = err.message || 'Could not revoke the key.';
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    async function generateInvite() {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        shownInvite.value = await createInviteCode();
+        message.value = 'Invite code created. It works once and expires in 30 days.';
+      } catch (err) {
+        error.value = err.message || 'Could not create an invite code.';
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        message.value = 'Copied.';
+      } catch {
+        error.value = 'Copy failed — select the text and copy it manually.';
+      }
+    }
+
     async function signIn() {
       busy.value = true;
       message.value = '';
@@ -176,6 +244,7 @@ const CloudSync = {
         const { user } = await signInForSync(email.value.trim(), password.value);
         userEmail.value = user?.email || email.value.trim();
         password.value = '';
+        await refreshAccountExtras();
         await runSync();
       } catch (err) {
         error.value = err.message || 'Could not sign in.';
@@ -188,13 +257,15 @@ const CloudSync = {
       message.value = '';
       error.value = '';
       try {
-        const { user, needsConfirmation } = await signUpForSync(email.value.trim(), password.value);
+        const { user, needsConfirmation } = await signUpForSync(email.value.trim(), password.value, inviteCode.value);
         password.value = '';
         if (needsConfirmation) {
           message.value = 'Account created. Confirm it from the email we sent, then sign in here.';
           busy.value = false;
         } else {
           userEmail.value = user?.email || email.value.trim();
+          inviteCode.value = '';
+          await refreshAccountExtras();
           await runSync();
         }
       } catch (err) {
@@ -211,6 +282,10 @@ const CloudSync = {
         await signOutOfSync();
         userEmail.value = null;
         conflict.value = false;
+        hasReadKey.value = false;
+        isAdmin.value = false;
+        shownKey.value = '';
+        shownInvite.value = '';
         message.value = 'Signed out. Your data stays on this device.';
       } catch (err) {
         error.value = err.message || 'Could not sign out.';
@@ -226,12 +301,15 @@ const CloudSync = {
       try {
         const session = await getSyncSession();
         userEmail.value = session?.user?.email || null;
+        if (userEmail.value) await refreshAccountExtras();
       } catch { /* stay signed-out looking; Sync now will surface errors */ }
     });
 
     return {
       configured, userEmail, email, password, busy, message, error, conflict,
-      lastSyncedLabel, runSync, signIn, createAccount, signOut
+      inviteCode, hasReadKey, isAdmin, shownKey, shownInvite,
+      lastSyncedLabel, runSync, signIn, createAccount, signOut,
+      generateKey, revokeKey, generateInvite, copyText
     };
   },
   template: `
@@ -249,6 +327,7 @@ const CloudSync = {
         </p>
         <input class="input mb-2" type="email" autocomplete="email" placeholder="Email" v-model="email" :disabled="busy">
         <input class="input mb-2" type="password" autocomplete="current-password" placeholder="Password" v-model="password" :disabled="busy">
+        <input class="input mb-2" type="text" autocomplete="off" placeholder="Invite code (new accounts)" v-model="inviteCode" :disabled="busy">
         <div class="flex gap-2">
           <button class="btn btn-primary" :disabled="busy || !email || !password" @click="signIn">{{ busy ? 'Working…' : 'Sign in' }}</button>
           <button class="btn btn-ghost" :disabled="busy || !email || !password" @click="createAccount">Create account</button>
@@ -272,6 +351,33 @@ const CloudSync = {
         </div>
         <button v-else class="btn btn-primary mb-2" :disabled="busy" @click="runSync()">{{ busy ? 'Syncing…' : 'Sync now' }}</button>
         <button class="btn btn-ghost" :disabled="busy" @click="signOut">Sign out</button>
+
+        <p class="section-title mt-6">Connect Muse</p>
+        <p class="text-sm text-secondary mb-4" style="line-height:1.45;">
+          Give your Muse a read-only key so it can check your training and keep you
+          accountable. It can read your workout summary, never change anything.
+          {{ hasReadKey ? 'A key is active.' : 'No key yet.' }}
+        </p>
+        <div v-if="shownKey" class="flex gap-2 mb-2">
+          <input class="input" type="text" readonly :value="shownKey" @focus="$event.target.select()">
+          <button class="btn btn-ghost" @click="copyText(shownKey)">Copy</button>
+        </div>
+        <div class="flex gap-2">
+          <button class="btn btn-primary" :disabled="busy" @click="generateKey">{{ hasReadKey ? 'Generate new key' : 'Generate key' }}</button>
+          <button v-if="hasReadKey" class="btn btn-ghost" :disabled="busy" @click="revokeKey">Revoke</button>
+        </div>
+
+        <template v-if="isAdmin">
+          <p class="section-title mt-6">Invite a friend</p>
+          <p class="text-sm text-secondary mb-4" style="line-height:1.45;">
+            Create a single-use invite code so a friend can create an account on this deployment.
+          </p>
+          <div v-if="shownInvite" class="flex gap-2 mb-2">
+            <input class="input" type="text" readonly :value="shownInvite" @focus="$event.target.select()">
+            <button class="btn btn-ghost" @click="copyText(shownInvite)">Copy</button>
+          </div>
+          <button class="btn btn-ghost" :disabled="busy" @click="generateInvite">Create invite code</button>
+        </template>
       </template>
 
       <p v-if="message" class="text-sm mt-2" style="color:var(--accent); line-height:1.45;">{{ message }}</p>
