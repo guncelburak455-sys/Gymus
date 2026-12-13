@@ -45,11 +45,20 @@ export const ChatView = {
       && displayName.value.trim().length > 0
       && draft.value.trim().length > 0);
 
-    function scrollToBottom() {
+    // Follow new messages only while the reader is near the bottom;
+    // scrolling up to read history must not be yanked back down.
+    let stickToBottom = true;
+    function onListScroll() {
+      const el = listEl.value;
+      if (!el) return;
+      stickToBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    }
+
+    function scrollToBottom(force = false) {
+      if (!force && !stickToBottom) return;
       nextTick(() => {
         const el = listEl.value;
         if (el) el.scrollTop = el.scrollHeight;
-        window.scrollTo(0, document.body.scrollHeight);
       });
     }
 
@@ -62,7 +71,7 @@ export const ChatView = {
       if (!message || messages.value.some(m => m.id === message.id)) return;
       messages.value = [...messages.value, message];
       seenUpToLatest();
-      scrollToBottom();
+      scrollToBottom(message.user_id === userId.value);
     }
 
     async function load() {
@@ -80,7 +89,7 @@ export const ChatView = {
         isAdmin.value = result.isAdmin;
         signedOut.value = false;
         seenUpToLatest();
-        scrollToBottom();
+        scrollToBottom(true);
         unsubscribe = await subscribeChatMessages(
           addMessage,
           id => { messages.value = messages.value.filter(m => m.id !== id); },
@@ -148,7 +157,7 @@ export const ChatView = {
     return {
       configured, loading, signedOut, messages, userId, busy, error,
       confirmingDeleteId, displayName, needsName, draft, canSend, listEl,
-      send, canDelete, remove, timeLabel,
+      send, canDelete, remove, timeLabel, onListScroll,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -179,7 +188,7 @@ export const ChatView = {
           No messages yet. Say hello.
         </p>
 
-        <div ref="listEl" class="chat-list">
+        <div ref="listEl" class="chat-list" @scroll="onListScroll">
           <div v-for="message in messages" :key="message.id"
             :class="['chat-row', message.user_id === userId ? 'chat-row--own' : '']">
             <div :class="['chat-bubble', message.user_id === userId ? 'chat-bubble--own' : '']">
