@@ -26,6 +26,7 @@ Gymus is a Progressive Web App built for one person and one phone. Add it to you
 - **Invite-only multi-user hosting.** One deployment can host several people on a single Supabase project: sign-ups require a single-use invite code that only an admin can create, enforced server-side by an Auth hook, and Row Level Security keeps every account's data separate.
 - **Shared music board.** Signed-in users find a **Music** page in the menu where everyone on the deployment can recommend a song (title, artist, optional link) and leave a note for the others. Posters type their own display name, so email addresses are never shown; owners can delete their posts and admins can delete any post.
 - **Shared chat.** A **Chat** page in the menu is one live room for everyone on the deployment: messages stream in via Supabase Realtime, with an unread badge in the menu. Owners can delete their messages and admins can delete any message; there are no push notifications.
+- **Weekly leaderboard (opt-in).** A **Leaderboard** page ranks everyone who joined by total training time this week (Mon–Sun). The first visit is a consent screen: nothing is published until the user joins, only display name + weekly minutes + workout count are shared, stats auto-update after each workout, and leaving deletes the published rows.
 - **Connect Muse.** Each user can generate a personal read-only key and copy a visible, key-free prompt that walks their Muse through connecting to a summary endpoint — so an AI assistant can check training and keep them accountable without ever being able to change data.
 
 ## UI & UX
@@ -86,7 +87,7 @@ If two devices change data between syncs, Gymus stops and asks which copy to kee
 
 On top of plain sync, this fork can host friends on the same Supabase project without opening sign-ups to the public:
 
-1. Run [`supabase/schema.sql`](supabase/schema.sql), then [`supabase/multiuser.sql`](supabase/multiuser.sql) in the SQL Editor. The second script adds admin/invite/read-key tables with RLS and seeds the project's existing sole user as the admin. For the shared music board, also run [`supabase/music.sql`](supabase/music.sql); it adds the posts table with RLS (all signed-in users read, owners post/delete as themselves, admins moderate). For chat, run [`supabase/chat.sql`](supabase/chat.sql); it adds the messages table with the same RLS shape and puts it in the `supabase_realtime` publication so messages stream live.
+1. Run [`supabase/schema.sql`](supabase/schema.sql), then [`supabase/multiuser.sql`](supabase/multiuser.sql) in the SQL Editor. The second script adds admin/invite/read-key tables with RLS and seeds the project's existing sole user as the admin. For the shared music board, also run [`supabase/music.sql`](supabase/music.sql); it adds the posts table with RLS (all signed-in users read, owners post/delete as themselves, admins moderate). For chat, run [`supabase/chat.sql`](supabase/chat.sql); it adds the messages table with the same RLS shape and puts it in the `supabase_realtime` publication so messages stream live. For the leaderboard, run [`supabase/leaderboard.sql`](supabase/leaderboard.sql); rows exist only for users who opted in, and each user can publish, update and delete only their own row.
 2. In **Authentication → Hooks**, enable the **Before User Created** hook with the Postgres function `public.hook_require_invite_code`. From then on, account creation without a valid, unused, unexpired invite code is rejected by the server — even if someone bypasses the app UI and calls the Auth API directly.
 3. Deploy the read-only summary endpoint from [`supabase/functions/gymus-summary/index.ts`](supabase/functions/gymus-summary/index.ts) as an Edge Function named `gymus-summary` with **Verify JWT off** (it does its own key check).
 4. The admin creates single-use invite codes (valid 30 days) under **Backup & restore → Invite a friend** and sends a friend the app link plus a code. Only admins see that section, and RLS enforces it server-side.
@@ -137,6 +138,7 @@ setup.js            Cycle configuration, editing and JSON import/export
 analytics.js        Exercise and session charts, session log browser
 music.js            Shared music board (recommendations + notes)
 chat.js             Shared chat room (live via Supabase Realtime)
+leaderboard.js      Opt-in weekly training-time leaderboard
 components.js       Drum picker, set indicator, stopwatch
 db.js               Dexie schema, data access and whole-database snapshots
 sync.js             Optional opt-in Supabase cloud sync, invites, read keys, Muse prompt
@@ -145,6 +147,7 @@ supabase/schema.sql Sync table + Row Level Security policies
 supabase/multiuser.sql Admins, invites, read keys + invite Auth hook
 supabase/music.sql  Shared music board table + Row Level Security policies
 supabase/chat.sql   Shared chat table + RLS + Realtime publication
+supabase/leaderboard.sql Opt-in leaderboard table + Row Level Security policies
 supabase/functions/gymus-summary/ Read-only training summary Edge Function
 service-worker.js   Offline cache (bump CACHE_NAME on every release)
 manifest.json       PWA manifest
@@ -156,6 +159,7 @@ docs/screenshots/   Images used in this README
 
 - Everything is stored in IndexedDB in your browser. By default there is no account, no server and no analytics.
 - If you enable the optional cloud sync and sign in, a snapshot of your data is stored in the deployment's Supabase project, protected by Row Level Security so other accounts cannot read it. Signing out stops syncing; the local copy stays on the device.
+- Leaderboard rows are published only after explicit opt-in on the consent screen, and leaving deletes them. Only name, weekly minutes and workout count are shared.
 - Chat messages are shared the same way: every signed-in user reads the whole room, under the display name the sender typed.
 - Music board posts are the one deliberate exception to private data: every signed-in user on the deployment can read every recommendation and note, under the display name the poster typed. Workout snapshots stay private per account.
 - A Connect Muse read key lets whoever holds it read your training summary until you rotate or revoke it. It cannot change or delete anything.

@@ -1,7 +1,7 @@
 // Tests for the pure sync helpers. Run: node --test sync.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost, validateChatMessage } from './sync.js';
+import { canonicalStringify, hashSnapshot, decideSync, normalizeInviteCode, sha256Hex, validateMusicPost, validateChatMessage, weekStartDate, weeklyTrainingStats } from './sync.js';
 
 test('canonicalStringify ignores object key order', () => {
   const a = { programs: [{ id: 1, name: 'A' }], sessionLogs: [] };
@@ -153,4 +153,36 @@ test('validateChatMessage caps lengths', () => {
   });
   assert.equal(value.display_name.length, 40);
   assert.equal(value.body.length, 500);
+});
+
+test('weekStartDate returns the Monday of the week', () => {
+  assert.equal(weekStartDate(new Date(2026, 11, 13)), '2026-12-07'); // Sunday
+  assert.equal(weekStartDate(new Date(2026, 11, 14)), '2026-12-14'); // Monday
+  assert.equal(weekStartDate(new Date(2026, 11, 16)), '2026-12-14'); // Wednesday
+});
+
+test('weeklyTrainingStats sums finished sessions in the current week only', () => {
+  const now = new Date(2026, 11, 16, 12); // Wednesday 16 Dec 2026
+  const logs = [
+    { startedAt: new Date(2026, 11, 14, 10).toISOString(), endedAt: 'x', totalDuration: 60 },
+    { startedAt: new Date(2026, 11, 16, 9).toISOString(), endedAt: 'x', totalDuration: 45 },
+    { startedAt: new Date(2026, 11, 13, 9).toISOString(), endedAt: 'x', totalDuration: 90 }, // last week
+    { startedAt: new Date(2026, 11, 16, 18).toISOString(), endedAt: null, totalDuration: null }, // unfinished
+  ];
+  assert.deepEqual(weeklyTrainingStats(logs, now),
+    { weekStart: '2026-12-14', minutes: 105, workouts: 2 });
+});
+
+test('weeklyTrainingStats caps implausible durations and rebuilds from sets', () => {
+  const now = new Date(2026, 11, 16, 12);
+  const logs = [
+    // Recorded duration is nonsense; rebuilt from set + rest timings (30 min)
+    { startedAt: new Date(2026, 11, 15, 10).toISOString(), endedAt: 'x', totalDuration: 9999,
+      exerciseLogs: [{ sets: [{ setDurationMs: 600000, restDurationMs: 600000 },
+                              { setDurationMs: 600000, restDurationMs: 0 }] }] },
+    { startedAt: new Date(2026, 11, 15, 18).toISOString(), endedAt: 'x', totalDuration: 240 },
+  ];
+  const stats = weeklyTrainingStats(logs, now);
+  assert.equal(stats.minutes, 270);
+  assert.equal(stats.workouts, 2);
 });

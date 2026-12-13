@@ -483,6 +483,145 @@ export async function getChatUnreadCount() {
   return count || 0;
 }
 
+// ── Weekly leaderboard (opt-in) ──────────────────────────────────────────────
+// Only users who explicitly joined on the Leaderboard screen publish a row:
+// display name + this week's total training minutes + workout count. Nothing
+// else leaves the device. Joining is remembered per device/account so stats
+// can auto-update after each workout; leaving deletes every published row.
+
+const LEADERBOARD_JOINED_KEY = 'gymus-leaderboard-joined';
+
+// Monday of the week containing `date`, as a local YYYY-MM-DD string.
+export function weekStartDate(date = new Date()) {
+  const d = new Date(date);
+  d.setHours(0, 0, 0, 0);
+  const sinceMonday = (d.getDay() + 6) % 7;
+  d.setDate(d.getDate() - sinceMonday);
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// Same hygiene as analytics.js: trust the recorded duration when plausible
+// (max 4 h), otherwise rebuild it from set/rest timings.
+function leaderboardSessionMinutes(log) {
+  const d = log?.totalDuration;
+  if (d != null && d >= 0 && d <= 240) return d;
+  let ms = 0;
+  if (log?.warmupMs > 0 && log.warmupMs <= 15 * 60 * 1000) ms += log.warmupMs;
+  for (const el of (log?.exerciseLogs || [])) {
+    for (const s of (el.sets || [])) {
+      if (s.setDurationMs > 0 && s.setDurationMs <= 10 * 60 * 1000) ms += s.setDurationMs;
+      if (s.restDurationMs > 0 && s.restDurationMs <= 15 * 60 * 1000) ms += s.restDurationMs;
+    }
+  }
+  return ms ? Math.round(ms / 60000) : 0;
+}
+
+// Pure weekly aggregate, unit-tested in Node. Counts finished sessions that
+// started in the current (Monday-start) week.
+export function weeklyTrainingStats(logs = [], now = new Date()) {
+  const weekStart = weekStartDate(now);
+  const start = new Date(weekStart + 'T00:00:00');
+  const end = new Date(start);
+  end.setDate(end.getDate() + 7);
+  let minutes = 0;
+  let workouts = 0;
+  for (const log of logs || []) {
+    if (!log?.endedAt && log?.totalDuration == null) continue;
+    const started = new Date(log.startedAt);
+    if (Number.isNaN(started.getTime()) || started < start || started >= end) continue;
+    minutes += leaderboardSessionMinutes(log);
+    workouts += 1;
+  }
+  return { weekStart, minutes: Math.min(minutes, 10080), workouts: Math.min(workouts, 50) };
+}
+
+export function readLeaderboardJoined() {
+  try {
+    const raw = storage()?.getItem(LEADERBOARD_JOINED_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+export function markLeaderboardJoined(userId, displayName) {
+  try {
+    storage()?.setItem(LEADERBOARD_JOINED_KEY, JSON.stringify({ userId, displayName }));
+  } catch { /* private mode etc. */ }
+}
+
+export function clearLeaderboardJoined() {
+  try { storage()?.removeItem(LEADERBOARD_JOINED_KEY); } catch { /* ignore */ }
+}
+
+function leaderboardError(err, fallback) {
+  const msg = err?.message || '';
+  if (err?.code === '42P01' || err?.code === 'PGRST205' || /gymus_leaderboard/.test(msg)) {
+    return 'The leaderboard is not set up on the server yet.';
+  }
+  return readableError(err, fallback);
+}
+
+export async function getLeaderboard(weekStart = weekStartDate()) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_leaderboard')
+    .select('user_id, display_name, minutes, workouts, updated_at')
+    .eq('week_start', weekStart)
+    .order('minutes', { ascending: false })
+    .order('workouts', { ascending: false })
+    .limit(50);
+  if (error) throw new Error(leaderboardError(error, 'Could not load the leaderboard.'));
+  const rows = data || [];
+  return { rows, userId: user.id, joined: rows.some(r => r.user_id === user.id) };
+}
+
+export async function publishLeaderboardRow({ displayName, weekStart, minutes, workouts }) {
+  const name = String(displayName ?? '').trim().slice(0, 40);
+  if (!name) throw new Error('Add your name so friends know who is who.');
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_leaderboard').upsert({
+    user_id: user.id,
+    week_start: weekStart || weekStartDate(),
+    display_name: name,
+    minutes: Math.max(0, Math.min(10080, Math.round(minutes || 0))),
+    workouts: Math.max(0, Math.min(50, Math.round(workouts || 0))),
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'user_id,week_start' });
+  if (error) throw new Error(leaderboardError(error, 'Could not update the leaderboard.'));
+  markLeaderboardJoined(user.id, name);
+  return { userId: user.id, displayName: name };
+}
+
+export async function leaveLeaderboard() {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_leaderboard')
+    .delete().eq('user_id', user.id);
+  if (error) throw new Error(leaderboardError(error, 'Could not leave the leaderboard.'));
+  clearLeaderboardJoined();
+}
+
+// Auto-update after a workout / on startup, only for users who joined.
+// Never throws into the training flow; returns whether it published.
+export async function publishLeaderboardStatsIfJoined() {
+  try {
+    const joined = readLeaderboardJoined();
+    if (!joined?.userId || !isSyncConfigured() || !hasStoredSyncSession()) return false;
+    const session = await getSyncSession();
+    if (!session || session.user.id !== joined.userId) return false;
+    const { getAllLogs } = await loadDb();
+    const stats = weeklyTrainingStats(await getAllLogs());
+    await publishLeaderboardRow({ displayName: joined.displayName, ...stats });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 // ── Snapshot access (lazy db.js) ─────────────────────────────────────────────
 let dbPromise = null;
 function loadDb() {

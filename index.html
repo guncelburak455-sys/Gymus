@@ -467,6 +467,63 @@
       padding-right: 20px;
     }
 
+    /* ── Leaderboard ── */
+    .board-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 16px 20px;
+    }
+
+    .board-row--first {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+    }
+
+    .board-row--own .board-name {
+      font-weight: 700;
+    }
+
+    .board-rank {
+      flex-shrink: 0;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      background: var(--bg-card-alt);
+      color: var(--text-secondary);
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .board-rank--first {
+      background: var(--accent);
+      color: #fff;
+    }
+
+    .board-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 16px;
+      overflow-wrap: anywhere;
+    }
+
+    .board-name small {
+      display: block;
+      font-size: 12px;
+      font-weight: 400;
+      color: var(--text-secondary);
+      margin-top: 1px;
+    }
+
+    .board-time {
+      flex-shrink: 0;
+      font-size: 18px;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Fixed-height column: header text, scrolling message list, composer.
        The list is the scroller, so new messages can always be reached. */
     .chat-view {
@@ -2534,14 +2591,15 @@
     import { AnalyticsView } from './analytics.js';
     import { MusicView } from './music.js';
     import { ChatView } from './chat.js';
-    import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen } from './sync.js';
+    import { LeaderboardView } from './leaderboard.js';
+    import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen, publishLeaderboardStatsIfJoined } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
     const App = {
-      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, ImportExportView, DrumPicker, SetIndicator },
+      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, ImportExportView, DrumPicker, SetIndicator },
       setup() {
-        const view = ref('session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'backup'
+        const view = ref('session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
         // ── Push menu (drawer) ──
         const drawerW = ref(Math.min(280, Math.round(window.innerWidth * 0.8)));
         const drawerX = ref(0);        // px the shell is pushed right
@@ -2712,6 +2770,7 @@
           }
           autoSync();
           initChatBadge();
+          publishLeaderboardStatsIfJoined();
         });
 
         // Reload from DB on every navigation: views mutate appState (e.g. starting a
@@ -2719,11 +2778,11 @@
         async function navigate(v) { closeMenu(); await loadData(); view.value = v; if (v === 'chat') chatUnread.value = 0; }
 
         async function onRefresh() { await loadData(); }
-        async function onSessionDone() { await loadData(); autoSync(); }
+        async function onSessionDone() { await loadData(); autoSync(); publishLeaderboardStatsIfJoined(); }
         async function onSetupSaved() { await loadData(); view.value = 'session'; }
         function onGoSetup() { view.value = 'setup'; }
 
-        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', backup: 'Backup' }[view.value]));
+        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', leaderboard: 'Leaderboard', backup: 'Backup' }[view.value]));
 
         return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel };
       },
@@ -2755,6 +2814,9 @@
             <button :class="['menu-item', view==='chat'      ? 'active':'']" @click="navigate('chat')">
               <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1.1L3 20l1.1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg> Chat
               <span v-if="chatUnread > 0" class="menu-badge">{{ chatUnread > 99 ? '99+' : chatUnread }}</span>
+            </button>
+            <button :class="['menu-item', view==='leaderboard' ? 'active':'']" @click="navigate('leaderboard')">
+              <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a2 2 0 0 0 2 4h1M17 6h3a2 2 0 0 1-2 4h-1"/></svg> Leaderboard
             </button>
           </nav>
           <div class="menu-foot">
@@ -2813,6 +2875,9 @@
           </div>
           <div v-else-if="view==='chat'" key="chat" class="main-content">
             <ChatView @go-backup="navigate('backup')" />
+          </div>
+          <div v-else-if="view==='leaderboard'" key="leaderboard" class="main-content">
+            <LeaderboardView @go-backup="navigate('backup')" />
           </div>
           <div v-else-if="view==='backup'" key="backup" class="main-content">
             <ImportExportView :active-template-id="appState?.activeSessionLog?.templateId ?? null" />
