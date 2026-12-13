@@ -153,7 +153,7 @@ export const ChatView = {
     };
   },
   template: `
-    <div>
+    <div class="chat-view">
       <p class="section-title">Chat</p>
       <p class="text-sm text-secondary mb-4" style="line-height:1.45;">
         One room for everyone who uses this Gymus. Messages appear live.
@@ -173,6 +173,7 @@ export const ChatView = {
       <template v-else>
         <input v-if="needsName" class="input mb-2" type="text" autocomplete="name"
           maxlength="40" placeholder="Your name" v-model="displayName" :disabled="busy">
+        <p v-else class="text-xs text-secondary mb-4">You post as <b>{{ displayName }}</b> — friends see this name, not your email.</p>
 
         <p v-if="!messages.length" class="text-sm text-secondary mb-4" style="line-height:1.45;">
           No messages yet. Say hello.
