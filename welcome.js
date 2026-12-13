@@ -25,13 +25,14 @@ const DURATION = 45;
 // [seconds from start, line]
 const SCENES = [
   [0, 'Kimse seni kurtarmaya gelmeyecek.'],
-  [5, 'Bahanelerin kimseyi ilgilendirmiyor.'],
-  [10, 'Ağrı geçecek.'],
-  [15, 'Vazgeçersen o kalacak.'],
-  [20, 'Disiplin, motivasyon bittiğinde başlar.'],
-  [26, 'Her set bir söz.'],
-  [31, 'Her hafta bir savaş.'],
-  [36, 'Ya kalkarsın, ya silinirsin.'],
+  [4, 'Bugün de kaçarsan, hep kaçacaksın.'],
+  [8, 'Bahanelerin seni zayıf yapıyor.'],
+  [13, 'Ağrıdan korkan, aynadan kaçar.'],
+  [18, 'Motivasyon yalan. Disiplin gerçek.'],
+  [23, 'Ya acıyı şimdi çekersin…'],
+  [27, '…ya da pişmanlığı ömür boyu.'],
+  [32, 'Her set, eski haline bir darbe.'],
+  [37, 'Ya kalkarsın, ya silinirsin.'],
   [41, 'GYMUS'],
 ];
 
