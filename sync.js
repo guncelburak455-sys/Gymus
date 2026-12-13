@@ -174,6 +174,20 @@ export async function getSyncSession() {
   const supabase = await getClient();
   const { data, error } = await supabase.auth.getSession();
   if (error) throw new Error(readableError(error, 'Could not check your sign-in.'));
+  if (!data.session) return null;
+  // A deleted account keeps a locally stored session until its token
+  // expires; getSession() alone would still show signed-in areas. Ask the
+  // server who this token belongs to and sign out if the account is gone.
+  try {
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData?.user) {
+      const status = userError?.status;
+      if (!userError || status === 401 || status === 403 || status === 404) {
+        await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
+        return null;
+      }
+    }
+  } catch { /* offline: keep the local session */ }
   return data.session;
 }
 
@@ -1045,4 +1059,65 @@ export async function syncNow({ force = null, auto = false } = {}) {
   } catch (err) {
     return { status: 'error', message: readableError(err, 'Sync failed.') };
   }
+}
+
+
+// ── Events + RSVP ────────────────────────────────────────────────────────────
+export async function listEvents() {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const [{ data: events, error }, { data: adminRow }] = await Promise.all([
+    supabase.from('gymus_events')
+      .select('id, creator_id, creator_name, title, place, starts_at, created_at')
+      .gte('starts_at', since).order('starts_at', { ascending: true }).limit(50),
+    supabase.from('gymus_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
+  ]);
+  if (error) throw new Error(readableError(error, 'Could not load events.'));
+  const ids = (events ?? []).map(e => e.id);
+  let rsvps = [];
+  if (ids.length) {
+    const { data, error: rsvpError } = await supabase.from('gymus_event_rsvps')
+      .select('event_id, user_id, display_name, status').in('event_id', ids);
+    if (rsvpError) throw new Error(readableError(rsvpError, 'Could not load votes.'));
+    rsvps = data ?? [];
+  }
+  return { events: events ?? [], rsvps, userId: user.id, isAdmin: Boolean(adminRow) };
+}
+
+export async function createEvent({ displayName, title, place, startsAt }) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_events').insert({
+    creator_id: user.id,
+    creator_name: String(displayName || 'Someone').trim().slice(0, 40) || 'Someone',
+    title: String(title || '').trim().slice(0, 120),
+    place: String(place || '').trim().slice(0, 120),
+    starts_at: startsAt,
+  });
+  if (error) throw new Error(readableError(error, 'Could not create the event.'));
+}
+
+export async function deleteEvent(id) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_events').delete().eq('id', id);
+  if (error) throw new Error(readableError(error, 'Could not delete the event.'));
+}
+
+export async function setEventRsvp({ eventId, displayName, status }) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_event_rsvps').upsert({
+    event_id: eventId,
+    user_id: user.id,
+    display_name: String(displayName || 'Someone').trim().slice(0, 40) || 'Someone',
+    status,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(readableError(error, 'Could not save your vote.'));
 }
