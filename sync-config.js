@@ -14,5 +14,5 @@
 // the policies restrict every user to their own row. NEVER put the
 // service-role key here — it bypasses RLS and must stay secret.
 
-export const SUPABASE_URL = '';
-export const SUPABASE_ANON_KEY = '';
+export const SUPABASE_URL = 'https://oqzbtduiiadglhdcrxki.supabase.co';
+export const SUPABASE_ANON_KEY = 'sb_publishable_aPLLImCBVU1hxrJlFuAEJQ_zUx_-c58';
