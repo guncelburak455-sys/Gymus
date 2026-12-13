@@ -2354,6 +2354,7 @@
     import { SetupView, ImportExportView } from './setup.js';
     import { SessionView } from './session.js';
     import { AnalyticsView } from './analytics.js';
+    import { isSyncConfigured, hasStoredSyncSession, syncNow } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
@@ -2476,6 +2477,22 @@
           loading.value = false;
         }
 
+        // Optional cloud sync: only when configured and a previous sign-in
+        // exists on this device. Failures and conflicts never break the app;
+        // conflicts are resolved explicitly on the Backup screen.
+        async function autoSync() {
+          if (!isSyncConfigured() || !hasStoredSyncSession()) return;
+          try {
+            const result = await syncNow({ auto: true });
+            if (result.applied) { location.reload(); return; }
+            if (result.status === 'conflict' || result.status === 'error') {
+              console.warn('[Gymus sync]', result.status, result.message || '');
+            }
+          } catch (err) {
+            console.warn('[Gymus sync]', err);
+          }
+        }
+
         // Views mount one tick after the shell is in the document: they teleport
         // into #header-right, which must already be findable by then
         const shellReady = ref(false);
@@ -2488,6 +2505,7 @@
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('./service-worker.js').catch(() => { });
           }
+          autoSync();
         });
 
         // Reload from DB on every navigation: views mutate appState (e.g. starting a
@@ -2495,7 +2513,7 @@
         async function navigate(v) { closeMenu(); await loadData(); view.value = v; }
 
         async function onRefresh() { await loadData(); }
-        async function onSessionDone() { await loadData(); }
+        async function onSessionDone() { await loadData(); autoSync(); }
         async function onSetupSaved() { await loadData(); view.value = 'session'; }
         function onGoSetup() { view.value = 'setup'; }
 

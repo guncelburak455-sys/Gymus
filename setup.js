@@ -2,11 +2,16 @@
 
 import {
   saveProgram, getTemplates, saveTemplate, deleteTemplate,
-  deleteActiveProgram, getAppState, patchAppState, db
+  deleteActiveProgram, getAppState, patchAppState, db,
+  collectSnapshot, isValidSnapshot, applySnapshot
 } from './db.js';
 import { DrumPicker, vFooterSpace } from './components.js';
+import {
+  isSyncConfigured, hasStoredSyncSession, getSyncSession,
+  signUpForSync, signInForSync, signOutOfSync, syncNow, readSyncMeta
+} from './sync.js';
 
-const { ref, computed, reactive, watch } = Vue;
+const { ref, computed, reactive, watch, onMounted } = Vue;
 
 function genId() {
   return ([1e7] + -1e3 + -4e3 + -8e3 + -1e11).replace(/[018]/g, c =>
@@ -18,7 +23,6 @@ function blankExercise() {
 }
 
 // ── Backup: export / restore ─────────────────────────────────────────────────
-const TABLES = ['programs', 'sessionTemplates', 'sessionLogs', 'appState', 'exerciseDefaults'];
 
 const ICON_DOWNLOAD = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>`;
 const ICON_RESTORE = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V9"/><path d="M7 14l5-5 5 5"/><path d="M5 4h14"/></svg>`;
@@ -51,7 +55,7 @@ const RestoreBackup = {
       error.value = '';
       try {
         const data = JSON.parse(await file.text());
-        if (!Array.isArray(data.programs) || !Array.isArray(data.sessionTemplates)) throw new Error();
+        if (!isValidSnapshot(data)) throw new Error();
         pending.value = { name: file.name, data, logs: data.sessionLogs?.length || 0, sessions: data.sessionTemplates.length };
       } catch {
         error.value = "That file isn't a Gymus backup.";
@@ -61,12 +65,7 @@ const RestoreBackup = {
       busy.value = true;
       try {
         const { data } = pending.value;
-        await db.transaction('rw', TABLES.map(t => db[t]), async () => {
-          for (const t of TABLES) {
-            await db[t].clear();
-            if (data[t]?.length) await db[t].bulkAdd(data[t]);
-          }
-        });
+        await applySnapshot(data);
         location.reload();
       } catch (err) {
         busy.value = false;
@@ -120,9 +119,170 @@ const RestoreBackup = {
   `
 };
 
+// ── Optional cloud sync (Supabase) ───────────────────────────────────────────
+// Strictly opt-in: unconfigured builds show a note and never touch the
+// network; configured builds only sync after the user signs in here.
+const CloudSync = {
+  setup() {
+    const configured = isSyncConfigured();
+    const userEmail = ref(null);
+    const email = ref('');
+    const password = ref('');
+    const busy = ref(false);
+    const message = ref('');
+    const error = ref('');
+    const conflict = ref(false);
+    const lastSyncedAt = ref(readSyncMeta()?.syncedAt || null);
+
+    const lastSyncedLabel = computed(() => lastSyncedAt.value
+      ? 'Last synced ' + new Date(lastSyncedAt.value).toLocaleString()
+      : 'Not synced yet on this device');
+
+    function applyResult(result) {
+      conflict.value = result.status === 'conflict';
+      if (result.syncedAt) lastSyncedAt.value = result.syncedAt;
+      if (result.status === 'pushed') message.value = 'Synced. This device is now the cloud copy.';
+      else if (result.status === 'in-sync') message.value = 'Already in sync.';
+      else if (result.status === 'pulled') message.value = 'Cloud copy loaded.';
+      else if (result.status === 'conflict') {
+        error.value = 'Both this device and the cloud changed since the last sync. '
+          + 'Nothing was overwritten — choose which copy to keep. '
+          + 'Tip: save a backup file above first if you are unsure.';
+      } else if (result.status === 'skipped-active-session') error.value = result.message;
+      else if (result.status === 'error') error.value = result.message || 'Sync failed.';
+      else if (result.status === 'signed-out') userEmail.value = null;
+      // A pull replaced local data; reload like a restore does.
+      if (result.applied) setTimeout(() => location.reload(), 600);
+    }
+
+    async function runSync(force = null) {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        applyResult(await syncNow({ force }));
+      } catch (err) {
+        error.value = err.message || 'Sync failed.';
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    async function signIn() {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        const { user } = await signInForSync(email.value.trim(), password.value);
+        userEmail.value = user?.email || email.value.trim();
+        password.value = '';
+        await runSync();
+      } catch (err) {
+        error.value = err.message || 'Could not sign in.';
+        busy.value = false;
+      }
+    }
+
+    async function createAccount() {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        const { user, needsConfirmation } = await signUpForSync(email.value.trim(), password.value);
+        password.value = '';
+        if (needsConfirmation) {
+          message.value = 'Account created. Confirm it from the email we sent, then sign in here.';
+          busy.value = false;
+        } else {
+          userEmail.value = user?.email || email.value.trim();
+          await runSync();
+        }
+      } catch (err) {
+        error.value = err.message || 'Could not create the account.';
+        busy.value = false;
+      }
+    }
+
+    async function signOut() {
+      busy.value = true;
+      message.value = '';
+      error.value = '';
+      try {
+        await signOutOfSync();
+        userEmail.value = null;
+        conflict.value = false;
+        message.value = 'Signed out. Your data stays on this device.';
+      } catch (err) {
+        error.value = err.message || 'Could not sign out.';
+      } finally {
+        busy.value = false;
+      }
+    }
+
+    onMounted(async () => {
+      // Only load the Supabase client when a session already exists on this
+      // device, so signed-out use stays fully offline.
+      if (!configured || !hasStoredSyncSession()) return;
+      try {
+        const session = await getSyncSession();
+        userEmail.value = session?.user?.email || null;
+      } catch { /* stay signed-out looking; Sync now will surface errors */ }
+    });
+
+    return {
+      configured, userEmail, email, password, busy, message, error, conflict,
+      lastSyncedLabel, runSync, signIn, createAccount, signOut
+    };
+  },
+  template: `
+    <div class="mt-6">
+      <p class="section-title">Cloud sync</p>
+
+      <p v-if="!configured" class="text-sm text-secondary" style="line-height:1.45;">
+        Cloud sync is not configured in this build, so your data stays only on this device.
+      </p>
+
+      <template v-else-if="!userEmail">
+        <p class="text-sm text-secondary mb-4" style="line-height:1.45;">
+          Optional. Sign in to keep a copy of your programme and workouts in the cloud
+          and sync them between devices. Until you sign in, nothing leaves this device.
+        </p>
+        <input class="input mb-2" type="email" autocomplete="email" placeholder="Email" v-model="email" :disabled="busy">
+        <input class="input mb-2" type="password" autocomplete="current-password" placeholder="Password" v-model="password" :disabled="busy">
+        <div class="flex gap-2">
+          <button class="btn btn-primary" :disabled="busy || !email || !password" @click="signIn">{{ busy ? 'Working…' : 'Sign in' }}</button>
+          <button class="btn btn-ghost" :disabled="busy || !email || !password" @click="createAccount">Create account</button>
+        </div>
+      </template>
+
+      <template v-else>
+        <p class="text-sm text-secondary mb-4" style="line-height:1.45;">
+          Signed in as {{ userEmail }}.<br>{{ lastSyncedLabel }}.
+        </p>
+
+        <div v-if="conflict" class="card confirm-card mb-2">
+          <p style="font-weight:700; margin-bottom:4px;">Which copy should win?</p>
+          <p class="text-sm text-secondary" style="line-height:1.45; margin-bottom:14px;">
+            Keeping one copy replaces the other. This cannot be undone.
+          </p>
+          <div class="flex gap-2">
+            <button class="btn btn-sm btn-primary" :disabled="busy" @click="runSync('push')">Keep this device</button>
+            <button class="btn btn-sm btn-danger" :disabled="busy" @click="runSync('pull')">Use cloud copy</button>
+          </div>
+        </div>
+        <button v-else class="btn btn-primary mb-2" :disabled="busy" @click="runSync()">{{ busy ? 'Syncing…' : 'Sync now' }}</button>
+        <button class="btn btn-ghost" :disabled="busy" @click="signOut">Sign out</button>
+      </template>
+
+      <p v-if="message" class="text-sm mt-2" style="color:var(--accent); line-height:1.45;">{{ message }}</p>
+      <p v-if="error" class="text-sm mt-2" style="color:var(--danger); line-height:1.45;">{{ error }}</p>
+    </div>
+  `
+};
+
 export const ImportExportView = {
   props: { activeTemplateId: { type: Number, default: null } },
-  components: { RestoreBackup },
+  components: { RestoreBackup, CloudSync },
   setup() {
     const counts = ref(null);
     const exported = ref(false);
@@ -130,8 +290,7 @@ export const ImportExportView = {
     const hasData = computed(() => !!counts.value && (counts.value.programs > 0 || counts.value.logs > 0));
 
     async function doExport() {
-      const out = {};
-      for (const t of TABLES) out[t] = await db[t].toArray();
+      const out = await collectSnapshot();
       const blob = new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
@@ -145,7 +304,7 @@ export const ImportExportView = {
   template: `
     <div v-if="counts">
       <p class="section-title">Backup</p>
-      <p class="text-sm text-secondary mb-4" style="line-height:1.45;">Your data lives only on this device. Save a backup file to keep it safe or move it to another phone.</p>
+      <p class="text-sm text-secondary mb-4" style="line-height:1.45;">Save a backup file to keep your data safe or move it to another phone.</p>
 
       <button v-if="hasData" class="action-row mb-2" @click="doExport">
         <span class="action-row-icon" v-html="ICON_DOWNLOAD"></span>
@@ -161,6 +320,8 @@ export const ImportExportView = {
         <p class="text-xs text-secondary" style="line-height:1.45;">Restoring replaces all data, including the session you're doing now. Finish it first.</p>
       </div>
       <RestoreBackup v-else :has-data="hasData" />
+
+      <CloudSync />
     </div>
   `
 };

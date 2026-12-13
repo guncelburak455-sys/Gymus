@@ -1,6 +1,6 @@
 # Gymus
 
-**Where gym meets focus.** An offline-capable, distraction-free session tracker for the gym. 100% local storage, zero server communication, and absolute data privacy. 🤸‍♂️
+**Where gym meets focus.** An offline-capable, distraction-free session tracker for the gym. Local storage by default, no server communication unless you opt in to cloud sync. 🤸‍♂️
 
 Gymus is a Progressive Web App built for one person and one phone. Add it to your iOS home screen from Safari and it behaves like a native app: it works in airplane mode, keeps your data on the device, and shows you one thing at a time so you can log a set with sweaty hands between reps.
 
@@ -20,8 +20,9 @@ Gymus is a Progressive Web App built for one person and one phone. Add it to you
 - **Per-exercise notes** carry over to the next time you do that session.
 - **Post-session check-in.** Rate 11 aspects such as energy, sleep and focus, then add a free-text note.
 - **Analytics.** Per-exercise charts (volume, max weight, reps, RPE, set and rest time, scatter plots) plus session-level trends for duration, physical score and mental score.
-- **Offline first.** A service worker caches every asset; nothing is ever sent to a server.
+- **Offline first.** A service worker caches every asset; nothing is sent to a server unless you enable the optional cloud sync and sign in.
 - **Backup.** Export all data as JSON and import it again on another device.
+- **Optional cloud sync.** Opt-in Supabase sync keeps one snapshot per account and asks before overwriting when two devices diverge. Off by default.
 
 ## UI & UX
 
@@ -65,6 +66,17 @@ After tapping *Done*, three full-screen cards follow one another. Swipe the drum
 
 After the first launch the app works fully offline.
 
+## Optional cloud sync (Supabase)
+
+Sync is off unless you set it up and sign in on the **Backup & restore** screen. The local database stays the source of truth; sync exchanges one whole-database snapshot (the same JSON as a backup file) with your own Supabase project, so your data goes to a project you control, not to Gymus.
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. In the project's **SQL Editor**, paste and run [`supabase/schema.sql`](supabase/schema.sql). It creates the `gymus_sync` table with Row Level Security, so each account can only access its own row.
+3. In **Project Settings → API**, copy the project URL and the anon/publishable key into [`sync-config.js`](sync-config.js). The anon key is safe to commit only with RLS enabled; never put the service-role key in the app.
+4. Deploy as usual, open **Backup & restore → Cloud sync**, create an account with email + password, and sign in on each device. Email + password is used on purpose: magic links and OAuth redirects land in Safari instead of the home-screen app. If email confirmation is enabled in Supabase Auth settings, confirm once from your inbox in a browser, then sign in inside Gymus — or disable "Confirm email" for a personal deployment.
+
+If two devices change data between syncs, Gymus stops and asks which copy to keep instead of overwriting silently. Sync never runs during an active session.
+
 ## For developers
 
 ### Running locally
@@ -85,6 +97,7 @@ Then open <http://localhost:8000>. Service workers need `localhost` or HTTPS, so
 | Storage | Dexie.js on IndexedDB |
 | Charts | Chart.js |
 | Offline | `manifest.json` + hand-written `service-worker.js` |
+| Sync (optional) | Supabase (Postgres + Auth, snapshot per user) |
 | Font | Inter |
 
 ## Project structure
@@ -95,7 +108,10 @@ session.js          Pre-session, active session, set entry and check-in
 setup.js            Cycle configuration, editing and JSON import/export
 analytics.js        Exercise and session charts, session log browser
 components.js       Drum picker, set indicator, stopwatch
-db.js               Dexie schema and data access
+db.js               Dexie schema, data access and whole-database snapshots
+sync.js             Optional opt-in Supabase cloud sync (snapshot based)
+sync-config.js      Supabase URL + anon key (empty = sync off)
+supabase/schema.sql Sync table + Row Level Security policies
 service-worker.js   Offline cache (bump CACHE_NAME on every release)
 manifest.json       PWA manifest
 gymus.md            Full product specification
@@ -104,9 +120,10 @@ docs/screenshots/   Images used in this README
 
 ## Data and privacy
 
-- Everything is stored in IndexedDB in your browser. There is no account, no server and no analytics.
+- Everything is stored in IndexedDB in your browser. By default there is no account, no server and no analytics.
+- If you enable the optional cloud sync and sign in, a snapshot of your data is stored in your own Supabase project, protected by Row Level Security. Signing out stops syncing; the local copy stays on the device.
 - On startup Gymus asks the browser for persistent storage so iOS is less likely to evict your data.
-- Deleting the home-screen app or clearing Safari website data deletes your history. **Export a JSON backup regularly** from the Setup screen.
+- Deleting the home-screen app or clearing Safari website data deletes your local history. **Export a JSON backup regularly** from the Backup screen, or enable cloud sync.
 
 ### How session time is measured
 

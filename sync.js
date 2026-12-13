@@ -1,0 +1,319 @@
+// sync.js — optional, opt-in Supabase cloud sync (snapshot based, v1).
+//
+// Gymus is offline-first and local-only by default. This module does nothing
+// — no client, no network — unless sync-config.js is filled in AND the user
+// signs in on the Backup screen. Even then the local IndexedDB stays the
+// source of truth; sync exchanges one whole-database JSON snapshot (the same
+// shape as the backup file) with a single row per user in `gymus_sync`.
+//
+// Conflict model: each device remembers the revision + snapshot hash it last
+// synced. If the cloud moved on AND this device changed since then, sync
+// stops and asks the user which copy to keep. It never silently overwrites.
+//
+// db.js is imported lazily so the pure helpers below (decision logic, hashing)
+// can be unit-tested in Node, where Dexie/IndexedDB do not exist.
+
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './sync-config.js';
+
+const SUPABASE_CDN = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/+esm';
+const SYNC_TABLE = 'gymus_sync';
+const META_KEY = 'gymus-sync-meta-v1';
+const DEVICE_KEY = 'gymus-sync-device-id';
+
+export function isSyncConfigured() {
+  return Boolean(SUPABASE_URL?.trim() && SUPABASE_ANON_KEY?.trim());
+}
+
+// ── Canonical JSON + hashing ─────────────────────────────────────────────────
+// Key order must not affect the hash, and Date objects (IndexedDB) must hash
+// the same as their ISO strings (JSON backup / jsonb round-trip).
+export function canonicalStringify(value) {
+  if (value === null || value === undefined) return 'null';
+  if (value instanceof Date) return JSON.stringify(value.toISOString());
+  if (Array.isArray(value)) {
+    return '[' + value.map(v => canonicalStringify(v === undefined ? null : v)).join(',') + ']';
+  }
+  if (typeof value === 'object') {
+    const keys = Object.keys(value)
+      .filter(k => value[k] !== undefined && typeof value[k] !== 'function' && typeof value[k] !== 'symbol')
+      .sort();
+    return '{' + keys.map(k => JSON.stringify(k) + ':' + canonicalStringify(value[k])).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+export async function hashSnapshot(snapshot) {
+  const bytes = new TextEncoder().encode(canonicalStringify(snapshot));
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// ── Sync decision (pure) ─────────────────────────────────────────────────────
+// Outcomes:
+//   first-push  cloud has no row yet → upload this device
+//   first-pull  this device never synced and has no data → download cloud
+//   push        only this device changed since the last sync
+//   pull        only the cloud changed since the last sync
+//   in-sync     both sides already match
+//   conflict    both sides changed (or relation unknown) → ask the user
+export function decideSync({
+  localHash,
+  lastSyncedHash = null,
+  remoteHash = null,
+  remoteRevision = null,
+  lastSyncedRevision = null,
+  hasRemote = false,
+  hasLocalData = true,
+} = {}) {
+  if (!hasRemote) return 'first-push';
+  if (remoteHash && localHash === remoteHash) return 'in-sync';
+
+  // This device has never synced with this account.
+  if (lastSyncedRevision == null) {
+    return hasLocalData ? 'conflict' : 'first-pull';
+  }
+
+  const localChanged = localHash !== lastSyncedHash;
+  const remoteMoved = remoteRevision !== lastSyncedRevision;
+
+  if (!remoteMoved) return localChanged ? 'push' : 'in-sync';
+  // Remote revision went backwards (row reset/recreated): relation unknown.
+  if (remoteRevision == null || remoteRevision < lastSyncedRevision) return 'conflict';
+  return localChanged ? 'conflict' : 'pull';
+}
+
+// ── Device-local sync metadata ───────────────────────────────────────────────
+// Kept in localStorage, never inside the synced snapshot. Guarded by user id
+// so signing in as someone else on the same device cannot reuse stale state.
+function storage() {
+  try { return typeof localStorage !== 'undefined' ? localStorage : null; } catch { return null; }
+}
+
+export function getDeviceId() {
+  const store = storage();
+  let id = store?.getItem(DEVICE_KEY);
+  if (!id) {
+    id = globalThis.crypto?.randomUUID?.()
+      || 'device-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+    try { store?.setItem(DEVICE_KEY, id); } catch { /* private mode etc. */ }
+  }
+  return id;
+}
+
+export function readSyncMeta() {
+  try {
+    const raw = storage()?.getItem(META_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+
+function writeSyncMeta(meta) {
+  try { storage()?.setItem(META_KEY, JSON.stringify(meta)); } catch { /* ignore */ }
+}
+
+// True when a previous sign-in left a session on this device. Lets startup
+// skip loading the Supabase client (and any network) for signed-out users.
+export function hasStoredSyncSession() {
+  const store = storage();
+  if (!store) return false;
+  for (let i = 0; i < store.length; i++) {
+    if (/^sb-.*-auth-token$/.test(store.key(i) || '')) return true;
+  }
+  return false;
+}
+
+// ── Supabase client (lazy) ───────────────────────────────────────────────────
+let clientPromise = null;
+
+async function getClient() {
+  if (!isSyncConfigured()) return null;
+  if (!clientPromise) {
+    clientPromise = import(SUPABASE_CDN).then(({ createClient }) =>
+      createClient(SUPABASE_URL.trim(), SUPABASE_ANON_KEY.trim(), {
+        auth: {
+          persistSession: true,
+          autoRefreshToken: true,
+          // Email+password only; no OAuth/magic-link redirects to detect
+          // (those break inside an iOS home-screen PWA anyway).
+          detectSessionInUrl: false,
+        },
+      })
+    ).catch(err => { clientPromise = null; throw err; });
+  }
+  return clientPromise;
+}
+
+function readableError(err, fallback) {
+  const msg = err?.message || String(err || '');
+  if (/failed to fetch|networkerror|load failed/i.test(msg)) {
+    return 'Could not reach the sync server. Check your connection and try again.';
+  }
+  return msg || fallback;
+}
+
+// ── Auth ─────────────────────────────────────────────────────────────────────
+export async function getSyncSession() {
+  if (!isSyncConfigured()) return null;
+  const supabase = await getClient();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw new Error(readableError(error, 'Could not check your sign-in.'));
+  return data.session;
+}
+
+export async function signUpForSync(email, password) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const { data, error } = await supabase.auth.signUp({ email, password });
+  if (error) throw new Error(readableError(error, 'Could not create the account.'));
+  // With email confirmation enabled there is no session yet; the user
+  // confirms in a browser, then signs in here with the password.
+  return { session: data.session, user: data.user, needsConfirmation: !data.session };
+}
+
+export async function signInForSync(email, password) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw new Error(readableError(error, 'Could not sign in.'));
+  return { session: data.session, user: data.user };
+}
+
+export async function signOutOfSync() {
+  const supabase = await getClient();
+  if (!supabase) return;
+  const { error } = await supabase.auth.signOut();
+  if (error) throw new Error(readableError(error, 'Could not sign out.'));
+  // Sync metadata is kept (guarded by user id) so signing back in as the
+  // same user resumes cleanly instead of looking like a new device.
+}
+
+// ── Snapshot access (lazy db.js) ─────────────────────────────────────────────
+let dbPromise = null;
+function loadDb() {
+  if (!dbPromise) dbPromise = import('./db.js');
+  return dbPromise;
+}
+
+export async function collectSnapshot() {
+  const { collectSnapshot: collect } = await loadDb();
+  return collect();
+}
+
+export async function applySnapshot(snapshot) {
+  const { applySnapshot: apply, isValidSnapshot } = await loadDb();
+  if (!isValidSnapshot(snapshot)) throw new Error('The cloud copy is not a valid Gymus snapshot.');
+  return apply(snapshot);
+}
+
+// ── Sync ─────────────────────────────────────────────────────────────────────
+// Returns a status object; never throws for expected failures:
+//   { status: 'not-configured' | 'signed-out' | 'skipped-active-session' |
+//             'in-sync' | 'pushed' | 'pulled' | 'conflict' | 'error',
+//     revision?, syncedAt?, applied?, message? }
+// `applied: true` means local data was replaced — callers should reload.
+export async function syncNow({ force = null, auto = false } = {}) {
+  if (!isSyncConfigured()) return { status: 'not-configured' };
+
+  try {
+    const supabase = await getClient();
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) throw sessionError;
+    const session = sessionData.session;
+    if (!session) return { status: 'signed-out' };
+    const userId = session.user.id;
+
+    const snapshot = await collectSnapshot();
+    const localHash = await hashSnapshot(snapshot);
+    const hasLocalData = (snapshot.programs?.length > 0) || (snapshot.sessionLogs?.length > 0);
+    const sessionActive = snapshot.appState?.[0]?.activeSessionLog != null;
+
+    // Never auto-push a half-finished session, and never pull over one.
+    if (sessionActive && (auto || force === 'pull')) {
+      return { status: 'skipped-active-session', message: 'Finish the current session first, then sync.' };
+    }
+
+    const { data: remote, error: fetchError } = await supabase
+      .from(SYNC_TABLE)
+      .select('data, revision, updated_at, device_id')
+      .eq('user_id', userId)
+      .maybeSingle();
+    if (fetchError) throw fetchError;
+
+    const meta = readSyncMeta();
+    const ownMeta = meta && meta.userId === userId ? meta : null;
+    const remoteHash = remote ? await hashSnapshot(remote.data) : null;
+
+    let action = force === 'push' ? 'push'
+      : force === 'pull' ? (remote ? 'pull' : 'first-push')
+      : decideSync({
+          localHash,
+          lastSyncedHash: ownMeta?.hash ?? null,
+          remoteHash,
+          remoteRevision: remote?.revision ?? null,
+          lastSyncedRevision: ownMeta?.revision ?? null,
+          hasRemote: Boolean(remote),
+          hasLocalData,
+        });
+
+    if (action === 'conflict') {
+      return {
+        status: 'conflict',
+        revision: remote?.revision ?? null,
+        remoteUpdatedAt: remote?.updated_at ?? null,
+        message: 'Both this device and the cloud changed since the last sync.',
+      };
+    }
+
+    if (action === 'in-sync') {
+      const syncedAt = new Date().toISOString();
+      writeSyncMeta({ userId, revision: remote.revision, hash: localHash, syncedAt, deviceId: getDeviceId() });
+      return { status: 'in-sync', revision: remote.revision, syncedAt };
+    }
+
+    if (action === 'pull' || action === 'first-pull') {
+      if (sessionActive) {
+        return { status: 'skipped-active-session', message: 'Finish the current session first, then sync.' };
+      }
+      await applySnapshot(remote.data);
+      // Hash what actually landed locally, so the next comparison is exact.
+      const appliedHash = await hashSnapshot(await collectSnapshot());
+      const syncedAt = new Date().toISOString();
+      writeSyncMeta({ userId, revision: remote.revision, hash: appliedHash, syncedAt, deviceId: getDeviceId() });
+      return { status: 'pulled', revision: remote.revision, syncedAt, applied: true };
+    }
+
+    // push / first-push, guarded by the revision we just read so a device
+    // that synced in between turns this into a conflict, not an overwrite.
+    const now = new Date().toISOString();
+    const deviceId = getDeviceId();
+    let newRevision;
+
+    if (!remote) {
+      newRevision = 1;
+      const { error } = await supabase.from(SYNC_TABLE).insert({
+        user_id: userId, data: snapshot, revision: newRevision, updated_at: now, device_id: deviceId,
+      });
+      if (error) {
+        // Unique violation: another device created the row first.
+        if (error.code === '23505') return { status: 'conflict', message: 'The cloud copy changed. Sync again to review.' };
+        throw error;
+      }
+    } else {
+      newRevision = remote.revision + 1;
+      const { data: updated, error } = await supabase
+        .from(SYNC_TABLE)
+        .update({ data: snapshot, revision: newRevision, updated_at: now, device_id: deviceId })
+        .eq('user_id', userId)
+        .eq('revision', remote.revision)
+        .select('revision')
+        .maybeSingle();
+      if (error) throw error;
+      if (!updated) return { status: 'conflict', message: 'The cloud copy changed. Sync again to review.' };
+    }
+
+    writeSyncMeta({ userId, revision: newRevision, hash: localHash, syncedAt: now, deviceId });
+    return { status: 'pushed', revision: newRevision, syncedAt: now };
+  } catch (err) {
+    return { status: 'error', message: readableError(err, 'Sync failed.') };
+  }
+}
