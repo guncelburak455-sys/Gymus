@@ -156,7 +156,8 @@ export const ChatView = {
     const pushState = ref('off');   // 'unsupported' | 'denied' | 'on' | 'off'
     const pushBusy = ref(false);
     async function refreshPushState() {
-      pushState.value = await getPushState();
+      try { pushState.value = await getPushState(); }
+      catch { pushState.value = 'unsupported'; }
     }
     async function togglePush() {
       pushBusy.value = true;

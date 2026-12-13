@@ -507,14 +507,15 @@ function urlBase64ToUint8Array(base64) {
 
 // 'unsupported' | 'denied' | 'on' | 'off'
 export async function getPushState() {
-  if (!pushSupported()) return 'unsupported';
-  if (Notification.permission === 'denied') return 'denied';
+  // Never throw: a push quirk must not break the chat screen.
   try {
+    if (!pushSupported()) return 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     return subscription ? 'on' : 'off';
   } catch {
-    return 'off';
+    return 'unsupported';
   }
 }
 
