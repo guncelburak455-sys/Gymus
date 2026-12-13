@@ -216,10 +216,11 @@ export const ChatView = {
               : pushState === 'unsupported' ? 'Add Gymus to your home screen to get notifications.'
               : 'Get a phone notification when friends write here.' }}
           </p>
-          <button v-if="pushState === 'on' || pushState === 'off'"
-            class="btn btn-ghost btn-sm music-link" style="flex-shrink:0;"
-            :disabled="pushBusy" @click="togglePush">
-            {{ pushBusy ? '…' : pushState === 'on' ? 'Turn off' : 'Turn on' }}
+          <button v-if="pushState === 'on' || pushState === 'off'" type="button"
+            class="push-switch" :class="{ 'push-switch--on': pushState === 'on' }"
+            role="switch" :aria-checked="pushState === 'on'"
+            aria-label="Chat notifications" :disabled="pushBusy" @click="togglePush">
+            <span class="push-switch-knob"></span>
           </button>
         </div>
 

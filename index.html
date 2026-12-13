@@ -776,7 +776,7 @@
     .chat-view {
       display: flex;
       flex-direction: column;
-      height: calc(100svh - 190px);
+      height: calc(100dvh - 118px);
       min-height: 320px;
     }
 
@@ -792,6 +792,31 @@
     .main-content:has(.chat-view) {
       padding-bottom: max(12px, env(safe-area-inset-bottom));
     }
+
+    /* Small iOS-style switch for chat notifications. */
+    .push-switch {
+      flex: 0 0 auto;
+      width: 51px;
+      height: 31px;
+      padding: 2px;
+      border: none;
+      border-radius: 999px;
+      background: var(--border-strong, #c9c9c4);
+      cursor: pointer;
+      transition: background 0.2s ease;
+    }
+    .push-switch--on { background: var(--accent); }
+    .push-switch:disabled { opacity: 0.55; }
+    .push-switch-knob {
+      display: block;
+      width: 27px;
+      height: 27px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+      transition: transform 0.2s ease;
+    }
+    .push-switch--on .push-switch-knob { transform: translateX(20px); }
 
 
     /* ── Main content area ── */
