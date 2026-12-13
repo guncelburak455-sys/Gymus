@@ -20,6 +20,23 @@ const SYNC_TABLE = 'gymus_sync';
 const META_KEY = 'gymus-sync-meta-v1';
 const DEVICE_KEY = 'gymus-sync-device-id';
 
+// Visible, key-free prompt the user pastes to their Muse. The read key is
+// deliberately NOT included; Muse asks for it through a secure card.
+export function museConnectPrompt() {
+  const endpoint = `${(SUPABASE_URL || '').trim().replace(/\/$/, '')}/functions/v1/gymus-summary`;
+  return [
+    'Merhaba Muse, Gymus antrenman takibimi sana bağlamak istiyorum.',
+    '',
+    '1) "Gymus antrenman takibi" adında yeni bir yan sohbet aç, kurulumu orada sürdür ve beni o sohbete yönlendir.',
+    '2) O sohbette benden Gymus uygulamasında ürettiğim okuma anahtarını iste; ama anahtarı sohbete yazdırmadan, güvenli API anahtarı kartıyla al.',
+    `3) Bağlantı adresi: ${endpoint} — anahtar "x-api-key" başlığında gönderilir. Bu bağlantı salt okunurdur; antrenman özetimi döndürür, hiçbir şeyi değiştirmez.`,
+    '4) Bağlantıyı test et; programımı, sıradaki antrenmanımı ve son antrenmanımı kısaca özetle.',
+    '5) Antrenman günlerimin ertesi günü kontrol edip ilerlememi yorumlamanı ve haftada bir özet çıkarmanı istiyorum; zamanlamayı kurmadan önce onayımı al.',
+    '',
+    'Anahtar bu mesajda yok; sadece güvenli karta gireceğim.'
+  ].join('\n');
+}
+
 export function isSyncConfigured() {
   return Boolean(SUPABASE_URL?.trim() && SUPABASE_ANON_KEY?.trim());
 }

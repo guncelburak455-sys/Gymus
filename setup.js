@@ -9,7 +9,7 @@ import { DrumPicker, vFooterSpace } from './components.js';
 import {
   isSyncConfigured, hasStoredSyncSession, getSyncSession,
   signUpForSync, signInForSync, signOutOfSync, syncNow, readSyncMeta,
-  getReadKeyStatus, createReadKey, revokeReadKey, createInviteCode
+  getReadKeyStatus, createReadKey, revokeReadKey, createInviteCode, museConnectPrompt
 } from './sync.js';
 
 const { ref, computed, reactive, watch, onMounted } = Vue;
@@ -309,7 +309,7 @@ const CloudSync = {
       configured, userEmail, email, password, busy, message, error, conflict,
       inviteCode, hasReadKey, isAdmin, shownKey, shownInvite,
       lastSyncedLabel, runSync, signIn, createAccount, signOut,
-      generateKey, revokeKey, generateInvite, copyText
+      generateKey, revokeKey, generateInvite, copyText, musePrompt: museConnectPrompt()
     };
   },
   template: `
@@ -366,6 +366,13 @@ const CloudSync = {
           <button class="btn btn-primary" :disabled="busy" @click="generateKey">{{ hasReadKey ? 'Generate new key' : 'Generate key' }}</button>
           <button v-if="hasReadKey" class="btn btn-ghost" :disabled="busy" @click="revokeKey">Revoke</button>
         </div>
+        <p class="text-sm text-secondary mt-4 mb-2" style="line-height:1.45;">
+          Then copy this prompt and paste it to your Muse. It opens a new chat there
+          and asks for your key through a secure card. The prompt itself contains no
+          key and nothing secret — read it before you send it.
+        </p>
+        <textarea class="input mb-2" rows="9" readonly :value="musePrompt" @focus="$event.target.select()" style="resize:vertical; font-size:13px; line-height:1.45;"></textarea>
+        <button class="btn btn-ghost" @click="copyText(musePrompt)">Copy prompt for Muse</button>
 
         <template v-if="isAdmin">
           <p class="section-title mt-6">Invite a friend</p>
