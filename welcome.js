@@ -6,6 +6,9 @@
 // Stan Christ — Trepidation, streamed from Apple; no copy is hosted here.
 
 const SONG_URL = 'https://audio-ssl.itunes.apple.com/itunes-assets/AudioPreview221/v4/18/55/e4/1855e446-4fef-ef6d-1550-b1380eae3368/mzaf_13773117621680443736.plus.aac.p.m4a';
+// Official video, muted as the backdrop; the song itself plays from Apple.
+const VIDEO_EMBED = 'https://www.youtube-nocookie.com/embed/ZFspOYo8wWQ'
+  + '?autoplay=1&mute=1&controls=0&modestbranding=1&playsinline=1&rel=0&loop=1&playlist=ZFspOYo8wWQ';
 
 const { ref, onUnmounted } = Vue;
 
@@ -66,10 +69,13 @@ export const WelcomeTrailer = {
     }
 
     onUnmounted(() => { clearTimers(); if (audio) audio.pause(); });
-    return { started, line, final, start, finish };
+    return { started, line, final, start, finish, VIDEO_EMBED };
   },
   template: `
     <div class="welcome-overlay">
+      <iframe v-if="started" class="welcome-video" :src="VIDEO_EMBED"
+        title="" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+      <div v-if="started" class="welcome-shade"></div>
       <button class="welcome-skip" @click="finish">Geç</button>
       <template v-if="!started">
         <p class="welcome-logo">Gym<span>us</span></p>
