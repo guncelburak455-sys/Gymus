@@ -839,7 +839,20 @@
     .event-when { display: flex; gap: 8px; }
     .event-when .input { flex: 1; min-width: 0; }
     .event-vote-row { display: flex; gap: 8px; margin: 10px 0 6px; }
-    .event-vote-row .btn { flex: 1; }
+    .vote-btn {
+      flex: 1; padding: 14px 8px; border-radius: 14px; cursor: pointer;
+      font: inherit; font-weight: 700; font-size: 16px;
+      background: var(--surface-2, rgba(255,255,255,.08));
+      color: var(--text, #fff);
+      border: 2px solid var(--border, rgba(255,255,255,.25));
+    }
+    .vote-btn--coming.vote-btn--selected {
+      background: var(--accent); border-color: var(--accent); color: #fff;
+    }
+    .vote-btn--not.vote-btn--selected {
+      background: #b3261e; border-color: #b3261e; color: #fff;
+    }
+    .vote-btn:disabled { opacity: .6; }
     .event-card .music-post-head { display: flex; gap: 10px; align-items: flex-start; }
     .event-card .chat-delete { margin-left: auto; }
     .welcome-overlay {

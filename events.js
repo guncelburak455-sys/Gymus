@@ -144,10 +144,10 @@ export const EventsView = {
               @click="remove(event.id)">{{ confirmingDeleteId === event.id ? 'Sure?' : 'Delete' }}</button>
           </div>
           <div class="event-vote-row">
-            <button class="btn" :class="{ 'btn-accent': myVote(event.id) === 'coming' }"
-              :disabled="busy" @click="vote(event.id, 'coming')">✅ Geliyorum ({{ votesFor(event.id, 'coming').length }})</button>
-            <button class="btn" :class="{ 'btn-accent': myVote(event.id) === 'not_coming' }"
-              :disabled="busy" @click="vote(event.id, 'not_coming')">❌ Gelemiyorum ({{ votesFor(event.id, 'not_coming').length }})</button>
+            <button class="vote-btn vote-btn--coming" :class="{ 'vote-btn--selected': myVote(event.id) === 'coming' }"
+              :disabled="busy" @click="vote(event.id, 'coming')">Geliyorum ({{ votesFor(event.id, 'coming').length }})</button>
+            <button class="vote-btn vote-btn--not" :class="{ 'vote-btn--selected': myVote(event.id) === 'not_coming' }"
+              :disabled="busy" @click="vote(event.id, 'not_coming')">Gelemiyorum ({{ votesFor(event.id, 'not_coming').length }})</button>
           </div>
           <p v-if="votesFor(event.id, 'coming').length" class="muted">Geliyor: {{ votesFor(event.id, 'coming').map(r => r.display_name).join(', ') }}</p>
           <p v-if="votesFor(event.id, 'not_coming').length" class="muted">Gelemiyor: {{ votesFor(event.id, 'not_coming').map(r => r.display_name).join(', ') }}</p>
