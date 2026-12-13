@@ -9,6 +9,7 @@ import {
   isSyncConfigured, hasStoredSyncSession,
   listChatMessages, sendChatMessage, deleteChatMessage,
   subscribeChatMessages, markChatSeen, validateChatMessage,
+  getPushState, enablePushNotifications, disablePushNotifications,
 } from './sync.js';
 import { initials, avatarStyle } from './appearance.js';
 
