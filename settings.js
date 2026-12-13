@@ -14,7 +14,7 @@ const { ref, computed, onMounted } = Vue;
 const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
 
 export const SettingsView = {
-  emits: ['go-backup'],
+  emits: ['go-backup', 'replay-welcome'],
   setup(props, { emit }) {
     const appearance = ref(applyAppearance(readAppearance()));
     function setTheme(theme) { appearance.value = setAppearance({ theme }); }
@@ -77,6 +77,7 @@ export const SettingsView = {
       signedIn, error, pushState, pushBusy, togglePush,
       reminder, reminderBusy, DAY_LABELS, toggleReminderDay, persistReminder,
       goBackup: () => emit('go-backup'),
+      replayWelcome: () => emit('replay-welcome'),
     };
   },
   template: `
@@ -142,6 +143,14 @@ export const SettingsView = {
             </div>
           </div>
         </template>
+      </div>
+
+      <div class="card mb-4">
+        <p class="music-form-title">Welcome trailer</p>
+        <p class="text-sm text-secondary mb-3" style="line-height:1.45;">
+          The 30-second motivation trailer new invitees see on first sign-in.
+        </p>
+        <button class="btn btn-outline" @click="replayWelcome">Watch again</button>
       </div>
 
       <p v-if="error" class="text-sm mt-4" style="color:var(--danger); line-height:1.45;">{{ error }}</p>

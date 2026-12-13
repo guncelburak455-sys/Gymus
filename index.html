@@ -836,6 +836,34 @@
       height: 12px; border-radius: 999px; overflow: hidden;
       background: var(--bg-card-alt); border: 1px solid var(--border);
     }
+    .welcome-overlay {
+      position: fixed; inset: 0; z-index: 200;
+      background: radial-gradient(120% 90% at 50% 110%, #2c3a2c 0%, #101410 55%, #070907 100%);
+      color: #f2f4f0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center;
+      padding: 32px;
+    }
+    .welcome-skip {
+      position: absolute; top: max(18px, env(safe-area-inset-top)); right: 20px;
+      background: none; border: none; color: rgba(255,255,255,.55);
+      font-size: 15px; font-weight: 600; cursor: pointer; padding: 8px;
+    }
+    .welcome-logo { font-size: 64px; font-weight: 800; letter-spacing: -2px; animation: welcome-pulse 1.6s ease-in-out infinite; }
+    .welcome-logo span { color: var(--accent); }
+    .welcome-sub { color: rgba(255,255,255,.65); font-size: 16px; margin: 14px 0 28px; }
+    .welcome-start { width: auto; padding-left: 36px; padding-right: 36px; font-size: 18px; }
+    .welcome-line {
+      font-size: clamp(30px, 8vw, 44px); font-weight: 800; letter-spacing: -0.5px;
+      line-height: 1.15; animation: welcome-line 3.6s ease both;
+    }
+    .welcome-line--final { font-size: clamp(56px, 16vw, 84px); letter-spacing: 2px; color: var(--accent); }
+    @keyframes welcome-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.045); } }
+    @keyframes welcome-line {
+      0% { opacity: 0; transform: scale(.92) translateY(14px); }
+      18% { opacity: 1; transform: scale(1) translateY(0); }
+      82% { opacity: 1; }
+      100% { opacity: .25; }
+    }
     .challenge-fill {
       height: 100%; border-radius: 999px; background: var(--accent);
       transition: width 0.4s ease;
@@ -2888,13 +2916,14 @@
     import { ChatView } from './chat.js';
     import { LeaderboardView } from './leaderboard.js';
     import { SettingsView } from './settings.js';
+    import { WelcomeTrailer, welcomeSeen } from './welcome.js';
     import { ACCENTS, readAppearance, applyAppearance, setAppearance } from './appearance.js';
     import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen, publishLeaderboardStatsIfJoined, notifyWorkoutFinished } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
     const App = {
-      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, SettingsView, ImportExportView, DrumPicker, SetIndicator },
+      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, SettingsView, WelcomeTrailer, ImportExportView, DrumPicker, SetIndicator },
       setup() {
         // A chat-notification tap lands on ./?view=chat
         const startView = new URLSearchParams(location.search).get('view');
@@ -3058,6 +3087,7 @@
         // Views mount one tick after the shell is in the document: they teleport
         // into #header-right, which must already be findable by then
         const shellReady = ref(false);
+        const showWelcome = ref(false);
         onMounted(async () => {
           await initDB();
           await loadData();
@@ -3069,6 +3099,9 @@
           }
           autoSync();
           initChatBadge();
+          if (!welcomeSeen() && isSyncConfigured() && hasStoredSyncSession()) {
+            getSyncSession().then(session => { if (session) showWelcome.value = true; }).catch(() => {});
+          }
           publishLeaderboardStatsIfJoined();
         });
 
@@ -3094,7 +3127,7 @@
 
         const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', leaderboard: 'Leaderboard', settings: 'Settings', backup: 'Backup' }[view.value]));
 
-        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel, appearance, accents: ACCENTS, setTheme, setAccent };
+        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel, appearance, accents: ACCENTS, setTheme, setAccent, showWelcome };
       },
       template: `
   <div>
@@ -3104,6 +3137,7 @@
       <p style="font-size:18px; font-weight:600; color:var(--text-secondary);">Loading Gymus…</p>
     </div>
 
+    <WelcomeTrailer v-if="showWelcome" @done="showWelcome = false" />
     <template v-else>
       <!-- ── Menu: under the shell; slide the shell right to see it ── -->
       <div class="menu-panel" :inert="!menuOpen" :style="{ '--drawer-w': drawerW + 'px', visibility: drawerX > 0 || drawerAnim ? 'visible' : 'hidden' }">
@@ -3193,7 +3227,7 @@
             <LeaderboardView @go-backup="navigate('backup')" />
           </div>
           <div v-else-if="view==='settings'" key="settings" class="main-content">
-            <SettingsView @go-backup="navigate('backup')" />
+            <SettingsView @go-backup="navigate('backup')" @replay-welcome="showWelcome = true" />
           </div>
           <div v-else-if="view==='backup'" key="backup" class="main-content">
             <ImportExportView :active-template-id="appState?.activeSessionLog?.templateId ?? null" />

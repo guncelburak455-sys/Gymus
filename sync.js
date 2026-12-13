@@ -915,6 +915,7 @@ export function weeklyChallenge(rows = []) {
   };
 }
 
+
 // ── Snapshot access (lazy db.js) ─────────────────────────────────────────────
 let dbPromise = null;
 function loadDb() {
