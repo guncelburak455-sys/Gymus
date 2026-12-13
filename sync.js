@@ -767,7 +767,7 @@ export async function getReminderPrefs() {
     .select('enabled, hour, minute, days, timezone')
     .eq('user_id', user.id).maybeSingle();
   if (error) return null;
-  return data || { enabled: false, hour: 17, minute: 0, days: [1, 2, 4, 5], timezone: 'Europe/Berlin' };
+  return data || { enabled: false, hour: 8, minute: 0, days: [1, 2, 4, 5], timezone: 'Europe/Berlin' };
 }
 
 export async function saveReminderPrefs(prefs) {
@@ -778,8 +778,8 @@ export async function saveReminderPrefs(prefs) {
   const { error } = await supabase.from('gymus_reminder_prefs').upsert({
     user_id: user.id,
     enabled: Boolean(prefs.enabled),
-    hour: Math.max(0, Math.min(23, Number(prefs.hour) || 0)),
-    minute: [0, 15, 30, 45].includes(Number(prefs.minute)) ? Number(prefs.minute) : 0,
+    hour: 8, // reminders always land at 08:00 local; only the days are chosen
+    minute: 0,
     days: days.length ? days : [1, 2, 4, 5],
     timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Berlin',
     updated_at: new Date().toISOString(),

@@ -9,9 +9,7 @@ import {
   isSyncConfigured, hasStoredSyncSession,
   listChatMessages, sendChatMessage, deleteChatMessage,
   subscribeChatMessages, markChatSeen, validateChatMessage,
-  getPushState, enablePushNotifications, disablePushNotifications,
   CHAT_REACTIONS, listChatReactions, toggleChatReaction, subscribeChatReactions,
-  getReminderPrefs, saveReminderPrefs,
 } from './sync.js';
 import { initials, avatarStyle } from './appearance.js';
 
@@ -155,29 +153,7 @@ export const ChatView = {
         });
     }
 
-    // Push notifications: opt-in per device, toggled right here in Chat.
-    const pushState = ref('off');   // 'unsupported' | 'denied' | 'on' | 'off'
-    const pushBusy = ref(false);
-    async function refreshPushState() {
-      try { pushState.value = await getPushState(); }
-      catch { pushState.value = 'unsupported'; }
-    }
-    async function togglePush() {
-      pushBusy.value = true;
-      error.value = '';
-      try {
-        pushState.value = pushState.value === 'on'
-          ? await disablePushNotifications()
-          : await enablePushNotifications();
-      } catch (err) {
-        error.value = err.message || 'Could not change notifications.';
-        await refreshPushState();
-      } finally {
-        pushBusy.value = false;
-      }
-    }
-
-    // Reactions: small emoji toggles under each message.
+    // Reactions: long-press a message, then tap an emoji.
     const reactions = ref([]);
     let unsubscribeReactions = null;
     async function refreshReactions() {
@@ -193,49 +169,28 @@ export const ChatView = {
       const mine = reactionMine(message, emoji);
       try {
         await toggleChatReaction(message.id, emoji, mine);
+        pickerFor.value = null;
         await refreshReactions();
       } catch (err) {
         error.value = err.message || 'Could not save your reaction.';
       }
     }
 
-    // Training reminder: server push at the chosen local time on chosen days.
-    const reminder = ref(null);
-    const reminderBusy = ref(false);
-    const DAY_LABELS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-    async function loadReminder() {
-      try { reminder.value = await getReminderPrefs(); } catch { reminder.value = null; }
+    // Long-press a message to open the reaction picker for it.
+    const pickerFor = ref(null);
+    let pressTimer = null;
+    function pressStart(message) {
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => {
+        pickerFor.value = pickerFor.value === message.id ? null : message.id;
+        try { navigator.vibrate?.(15); } catch { /* ignore */ }
+      }, 450);
     }
-    async function persistReminder() {
-      if (!reminder.value) return;
-      reminderBusy.value = true;
-      try { await saveReminderPrefs(reminder.value); }
-      catch (err) { error.value = err.message || 'Could not save the reminder.'; }
-      finally { reminderBusy.value = false; }
-    }
-    function toggleReminderDay(day) {
-      if (!reminder.value) return;
-      const days = reminder.value.days.includes(day)
-        ? reminder.value.days.filter(d => d !== day)
-        : [...reminder.value.days, day];
-      if (!days.length) return;
-      reminder.value = { ...reminder.value, days };
-      persistReminder();
-    }
-    function setReminderTime(value) {
-      const [hour, minute] = String(value).split(':').map(Number);
-      reminder.value = { ...reminder.value, hour, minute };
-      persistReminder();
-    }
-    const reminderTime = computed(() => reminder.value
-      ? String(reminder.value.hour).padStart(2, '0') + ':' + String(reminder.value.minute).padStart(2, '0')
-      : '17:00');
+    function pressEnd() { clearTimeout(pressTimer); }
 
     onMounted(async () => {
       await load();
-      refreshPushState();
       refreshReactions();
-      loadReminder();
       try { unsubscribeReactions = await subscribeChatReactions(refreshReactions); }
       catch { /* reactions still load on open */ }
     });
@@ -245,9 +200,8 @@ export const ChatView = {
       configured, loading, signedOut, messages, userId, busy, error,
       confirmingDeleteId, displayName, needsName, draft, canSend, listEl,
       send, canDelete, remove, timeLabel, onListScroll, initials, avatarStyle,
-      pushState, pushBusy, togglePush,
       CHAT_REACTIONS, reactionCount, reactionMine, react,
-      reminder, reminderBusy, DAY_LABELS, toggleReminderDay, setReminderTime, reminderTime, persistReminder,
+      pickerFor, pressStart, pressEnd,
       goBackup: () => emit('go-backup'),
     };
   },
@@ -274,44 +228,6 @@ export const ChatView = {
           maxlength="40" placeholder="Your name" v-model="displayName" :disabled="busy">
         <p v-else class="text-xs text-secondary mb-4">You post as <b>{{ displayName }}</b> — friends see this name, not your email.</p>
 
-        <div class="flex items-center justify-between gap-2 mb-4">
-          <p class="text-xs text-secondary" style="line-height:1.4;">
-            {{ pushState === 'on' ? 'Notifications on for this device.'
-              : pushState === 'denied' ? 'Notifications are blocked in your phone settings.'
-              : pushState === 'unsupported' ? 'Add Gymus to your home screen to get notifications.'
-              : 'Get a phone notification when friends write here.' }}
-          </p>
-          <button v-if="pushState === 'on' || pushState === 'off'" type="button"
-            class="push-switch" :class="{ 'push-switch--on': pushState === 'on' }"
-            role="switch" :aria-checked="pushState === 'on'"
-            aria-label="Chat notifications" :disabled="pushBusy" @click="togglePush">
-            <span class="push-switch-knob"></span>
-          </button>
-        </div>
-
-        <div v-if="pushState === 'on' && reminder" class="mb-4">
-          <div class="flex items-center justify-between gap-2">
-            <p class="text-xs text-secondary" style="line-height:1.4;">
-              Training reminder on your training days.
-            </p>
-            <button type="button" class="push-switch"
-              :class="{ 'push-switch--on': reminder.enabled }"
-              role="switch" :aria-checked="reminder.enabled"
-              aria-label="Training reminder" :disabled="reminderBusy"
-              @click="reminder.enabled = !reminder.enabled; persistReminder()">
-              <span class="push-switch-knob"></span>
-            </button>
-          </div>
-          <div v-if="reminder.enabled" class="flex items-center gap-2 mt-2" style="flex-wrap:wrap;">
-            <button v-for="(label, day) in DAY_LABELS" :key="day" type="button"
-              class="day-chip" :class="{ 'day-chip--on': reminder.days.includes(day) }"
-              :disabled="reminderBusy" @click="toggleReminderDay(day)">{{ label }}</button>
-            <input type="time" class="input" style="width:auto; padding:6px 10px;"
-              step="900" :value="reminderTime" :disabled="reminderBusy"
-              @change="setReminderTime($event.target.value)">
-          </div>
-        </div>
-
         <p v-if="!messages.length" class="text-sm text-secondary mb-4" style="line-height:1.45;">
           No messages yet. Say hello.
         </p>
@@ -320,7 +236,10 @@ export const ChatView = {
           <div v-for="message in messages" :key="message.id"
             :class="['chat-row', message.user_id === userId ? 'chat-row--own' : '']">
             <span v-if="message.user_id !== userId" class="avatar" :style="avatarStyle(message.display_name)">{{ initials(message.display_name) }}</span>
-            <div :class="['chat-bubble', message.user_id === userId ? 'chat-bubble--own' : '']">
+            <div :class="['chat-bubble', message.user_id === userId ? 'chat-bubble--own' : '']"
+              @pointerdown="pressStart(message)" @pointerup="pressEnd"
+              @pointerleave="pressEnd" @pointercancel="pressEnd"
+              @contextmenu.prevent>
               <p v-if="message.user_id !== userId" class="chat-name">{{ message.display_name }}</p>
               <p class="chat-body">{{ message.body }}</p>
               <p class="chat-meta">
@@ -335,10 +254,16 @@ export const ChatView = {
                     @click="confirmingDeleteId = null">Cancel</button>
                 </template>
               </p>
-              <p class="chat-reactions">
+              <p v-if="pickerFor === message.id" class="chat-reactions">
                 <button v-for="emoji in CHAT_REACTIONS" :key="emoji" type="button"
+                  class="reaction-chip reaction-chip--picker"
+                  :class="{ 'reaction-chip--mine': reactionMine(message, emoji) }"
+                  @click="react(message, emoji)">{{ emoji }}</button>
+              </p>
+              <p v-else-if="CHAT_REACTIONS.some(e => reactionCount(message, e))" class="chat-reactions">
+                <button v-for="emoji in CHAT_REACTIONS.filter(e => reactionCount(message, e))" :key="emoji" type="button"
                   class="reaction-chip" :class="{ 'reaction-chip--mine': reactionMine(message, emoji) }"
-                  @click="react(message, emoji)">{{ emoji }}<span v-if="reactionCount(message, emoji)"> {{ reactionCount(message, emoji) }}</span></button>
+                  @click="react(message, emoji)">{{ emoji }} {{ reactionCount(message, emoji) }}</button>
               </p>
             </div>
           </div>
