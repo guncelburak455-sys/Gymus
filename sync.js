@@ -511,11 +511,17 @@ export async function getPushState() {
   try {
     if (!pushSupported()) return 'unsupported';
     if (Notification.permission === 'denied') return 'denied';
+  } catch {
+    return 'unsupported';
+  }
+  try {
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     return subscription ? 'on' : 'off';
   } catch {
-    return 'unsupported';
+    // The APIs exist but reading the current subscription failed (seen on
+    // iOS): still offer Turn on and let enabling surface any real error.
+    return 'off';
   }
 }
 
