@@ -836,6 +836,21 @@
       height: 12px; border-radius: 999px; overflow: hidden;
       background: var(--bg-card-alt); border: 1px solid var(--border);
     }
+    .daily-overlay {
+      position: fixed; inset: 0; z-index: 120; background: #000;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; padding: 16px;
+    }
+    .daily-title { color: #fff; font-weight: 800; font-size: 20px; margin: 0; }
+    .daily-frame {
+      width: min(100%, calc((100dvh - 150px) * 9 / 16));
+      height: min(calc(100dvh - 150px), 640px);
+      border: 0; border-radius: 16px; background: #111;
+    }
+    .daily-close {
+      padding: 12px 34px; border-radius: 999px; border: 0; cursor: pointer;
+      background: var(--accent); color: #fff; font: inherit; font-weight: 700; font-size: 16px;
+    }
     .event-when { display: flex; gap: 8px; }
     .event-when .input { flex: 1; min-width: 0; }
     .event-vote-row { display: flex; gap: 8px; margin: 10px 0 6px; }
@@ -2964,13 +2979,14 @@
     import { SettingsView } from './settings.js';
     import { EventsView } from './events.js';
     import { WelcomeTrailer, welcomeSeen } from './welcome.js';
+    import { DailyVideo, dailyVideoDue } from './daily.js';
     import { ACCENTS, readAppearance, applyAppearance, setAppearance } from './appearance.js';
     import { isSyncConfigured, hasStoredSyncSession, syncNow, getSyncSession, subscribeChatMessages, getChatUnreadCount, markChatSeen, publishLeaderboardStatsIfJoined, notifyWorkoutFinished } from './sync.js';
 
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
     const App = {
-      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, SettingsView, EventsView, WelcomeTrailer, ImportExportView, DrumPicker, SetIndicator },
+      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, SettingsView, EventsView, WelcomeTrailer, DailyVideo, ImportExportView, DrumPicker, SetIndicator },
       setup() {
         // A chat-notification tap lands on ./?view=chat
         const startView = new URLSearchParams(location.search).get('view');
@@ -3135,6 +3151,7 @@
         // into #header-right, which must already be findable by then
         const shellReady = ref(false);
         const showWelcome = ref(false);
+        const showDaily = ref(dailyVideoDue());
         onMounted(async () => {
           await initDB();
           await loadData();
@@ -3146,7 +3163,7 @@
           }
           autoSync();
           initChatBadge();
-          if (!welcomeSeen() && isSyncConfigured() && hasStoredSyncSession()) {
+          if (!showDaily.value && !welcomeSeen() && isSyncConfigured() && hasStoredSyncSession()) {
             getSyncSession().then(session => { if (session) showWelcome.value = true; }).catch(() => {});
           }
           publishLeaderboardStatsIfJoined();
@@ -3174,7 +3191,7 @@
 
         const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', leaderboard: 'Leaderboard', events: 'Events', settings: 'Settings', backup: 'Backup' }[view.value]));
 
-        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel, appearance, accents: ACCENTS, setTheme, setAccent, showWelcome };
+        return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel, appearance, accents: ACCENTS, setTheme, setAccent, showWelcome, showDaily };
       },
       template: `
   <div>
@@ -3184,6 +3201,7 @@
       <p style="font-size:18px; font-weight:600; color:var(--text-secondary);">Loading Gymus…</p>
     </div>
 
+    <DailyVideo v-if="showDaily" @done="showDaily = false" />
     <WelcomeTrailer v-if="showWelcome" @done="showWelcome = false" />
     <template v-else>
       <!-- ── Menu: under the shell; slide the shell right to see it ── -->
