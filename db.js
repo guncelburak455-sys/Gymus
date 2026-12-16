@@ -10,6 +10,14 @@ db.version(1).stores({
   exerciseDefaults: 'exerciseId'   // persistent drum value per exercise
 });
 
+// Pomodoros and runs are personal data like workouts: on this phone only
+// (they travel with the backup / cloud-sync snapshot below). A run's route
+// never reaches the shared tables; sharing publishes a summary (sync.js).
+db.version(2).stores({
+  pomodoros: '++id, day, completedAt',
+  runs:      '++id, startedAt',
+});
+
 // ── Boot ─────────────────────────────────────────────────────────────────────
 async function initDB() {
   let state = await db.appState.get(1);
@@ -86,7 +94,7 @@ async function putSessionLog(log) { return db.sessionLogs.put(plain(log)); }
 // ── Whole-database snapshot (backup file + optional cloud sync) ─────────────
 // One snapshot shape everywhere: every table as an array of rows, exactly as
 // the JSON backup file has always stored it.
-const SNAPSHOT_TABLES = ['programs', 'sessionTemplates', 'sessionLogs', 'appState', 'exerciseDefaults'];
+const SNAPSHOT_TABLES = ['programs', 'sessionTemplates', 'sessionLogs', 'appState', 'exerciseDefaults', 'pomodoros', 'runs'];
 
 async function collectSnapshot() {
   const out = {};
@@ -111,8 +119,22 @@ async function applySnapshot(data) {
   });
 }
 
+// ── Pomodoros ────────────────────────────────────────────────────────────────
+async function addPomodoro(p) { return db.pomodoros.add(plain(p)); }
+async function pomodorosForDay(day) {
+  return db.pomodoros.where('day').equals(day).sortBy('completedAt');
+}
+
+// ── Runs ─────────────────────────────────────────────────────────────────────
+async function addRun(run) { return db.runs.add(plain(run)); }
+async function getRuns() { return db.runs.orderBy('startedAt').reverse().toArray(); }
+async function updateRun(id, updates) { return db.runs.update(id, plain(updates)); }
+async function deleteRun(id) { return db.runs.delete(id); }
+
 export {
   db, initDB,
+  addPomodoro, pomodorosForDay,
+  addRun, getRuns, updateRun, deleteRun,
   getAppState, patchAppState,
   getActiveProgram, saveProgram, deleteActiveProgram,
   getTemplates, saveTemplate, deleteTemplate,

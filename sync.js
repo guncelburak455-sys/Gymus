@@ -1125,3 +1125,61 @@ export async function setEventRsvp({ eventId, displayName, status }) {
   });
   if (error) throw new Error(readableError(error, 'Could not save your vote.'));
 }
+
+// ── Shared run summaries ─────────────────────────────────────────────────────
+// Opt-in per run, summary only: display name, date, distance, duration. The
+// route and start point stay in IndexedDB and are never sent. Unsharing
+// deletes the row. Table: supabase/runs.sql (run once in the SQL Editor);
+// until it exists, sharing reports that plainly and runs stay private.
+
+function sharedRunError(err, fallback) {
+  const msg = err?.message || '';
+  if (err?.code === '42P01' || err?.code === 'PGRST205' || /gymus_shared_runs/.test(msg)) {
+    return 'Run sharing is not set up on the server yet (supabase/runs.sql). Your run stays private on this phone.';
+  }
+  return readableError(err, fallback);
+}
+
+export async function listSharedRuns() {
+  const supabase = await getClient();
+  if (!supabase) return [];
+  await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_shared_runs')
+    .select('id, user_id, display_name, started_at, distance_m, duration_s, created_at')
+    .order('started_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(sharedRunError(error, 'Could not load shared runs.'));
+  return (data || []).map(r => ({
+    id: r.id, userId: r.user_id, displayName: r.display_name,
+    startedAt: r.started_at, distanceM: r.distance_m, durationS: r.duration_s,
+    createdAt: r.created_at,
+  }));
+}
+
+export async function shareRunSummary({ displayName, startedAt, distanceM, durationS }) {
+  const name = String(displayName ?? '').trim().slice(0, 40);
+  if (!name) throw new Error('Add your name so friends know who ran.');
+  const when = new Date(startedAt);
+  if (Number.isNaN(when.getTime())) throw new Error('Bad run date.');
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { data, error } = await supabase.from('gymus_shared_runs').insert({
+    user_id: user.id,
+    display_name: name,
+    started_at: when.toISOString(),
+    distance_m: Math.max(1, Math.min(500000, Math.round(distanceM || 0))),
+    duration_s: Math.max(1, Math.min(86400, Math.round(durationS || 0))),
+  }).select('id').single();
+  if (error) throw new Error(sharedRunError(error, 'Could not share the run.'));
+  return { id: data.id };
+}
+
+export async function unshareRunSummary(id) {
+  const supabase = await getClient();
+  if (!supabase) throw new Error('Cloud sync is not configured in this build.');
+  const user = await requireSessionUser(supabase);
+  const { error } = await supabase.from('gymus_shared_runs')
+    .delete().eq('id', id).eq('user_id', user.id);
+  if (error) throw new Error(sharedRunError(error, 'Could not unshare the run.'));
+}

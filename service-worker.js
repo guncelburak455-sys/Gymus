@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gym-v0.8.116';
+const CACHE_NAME = 'gym-v0.8.117';
 
 const ASSET_URLS = [
   'index.html',
@@ -16,6 +16,10 @@ const ASSET_URLS = [
   'settings.js',
   'welcome.js',
   'events.js',
+  'pomodoro.js',
+  'run.js',
+  'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css',
+  'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js',
   'daily.js',
   'appearance.js',
   'sync.js',

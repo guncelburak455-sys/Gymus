@@ -2937,6 +2937,52 @@
       width: 22px;
       min-height: 28px;
     }
+
+    /* ── Pomodoro ── */
+    .pomo-ring {
+      --pct: 100;
+      width: 220px; height: 220px; margin: 16px auto 4px; border-radius: 50%;
+      background: conic-gradient(var(--accent) calc(var(--pct) * 1%), var(--bg-card-alt) 0);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .pomo-ring-inner {
+      width: 188px; height: 188px; border-radius: 50%; background: var(--bg-card);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    .pomo-clock { font-size: 52px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.05; }
+    .pomo-dots { display: flex; justify-content: center; gap: 6px; margin-top: 14px; }
+    .pomo-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bg-card-alt); border: 1.5px solid var(--border-strong); }
+    .pomo-dot.done { background: var(--accent); border-color: var(--accent); }
+    .pomo-dot.block-end { margin-right: 10px; }
+    .pomo-dot.block-end:last-child { margin-right: 0; }
+    .pomo-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); font-size: 15px; }
+    .pomo-row:first-of-type { border-top: 0; }
+
+    /* ── Run ── */
+    .run-map {
+      height: 320px; border-radius: var(--radius); overflow: hidden;
+      border: 1px solid var(--border); background: var(--bg-card-alt); z-index: 0;
+    }
+    .run-stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; text-align: center; }
+    .run-stats > div { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 4px 10px; box-shadow: var(--shadow-sm); }
+    .run-stat-value { display: block; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+    .run-row {
+      display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px;
+      background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer;
+      min-height: 44px;
+    }
+    .card-title { font-weight: 700; font-size: 16px; margin-bottom: 12px; }
+    .social-card { margin-bottom: 12px; }
+    .social-head { display: flex; gap: 10px; align-items: flex-start; }
+    .social-title { font-weight: 700; font-size: 16px; }
+    .social-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 10px; }
+    .social-actions { display: flex; gap: 16px; }
+    .text-link {
+      background: none; border: 0; padding: 6px 0; font: inherit; font-weight: 600;
+      color: var(--accent-dark); cursor: pointer; min-height: 44px;
+    }
+    .text-link--quiet { color: var(--text-secondary); }
+    .text-link:disabled { opacity: 0.45; }
   </style>
 </head>
 
@@ -2978,6 +3024,8 @@
     import { LeaderboardView } from './leaderboard.js';
     import { SettingsView } from './settings.js';
     import { EventsView } from './events.js';
+    import { PomodoroView } from './pomodoro.js';
+    import { RunView } from './run.js';
     import { WelcomeTrailer, welcomeSeen } from './welcome.js';
     import { DailyVideo, dailyVideoDue } from './daily.js';
     import { ACCENTS, readAppearance, applyAppearance, setAppearance } from './appearance.js';
@@ -2986,11 +3034,11 @@
     const { createApp, ref, reactive, computed, onMounted, nextTick } = Vue;
 
     const App = {
-      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, SettingsView, EventsView, WelcomeTrailer, DailyVideo, ImportExportView, DrumPicker, SetIndicator },
+      components: { SetupView, SessionView, AnalyticsView, MusicView, ChatView, LeaderboardView, SettingsView, EventsView, PomodoroView, RunView, WelcomeTrailer, DailyVideo, ImportExportView, DrumPicker, SetIndicator },
       setup() {
         // A chat-notification tap lands on ./?view=chat
         const startView = new URLSearchParams(location.search).get('view');
-        const view = ref(['chat', 'leaderboard', 'events'].includes(startView) ? startView : 'session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
+        const view = ref(['chat', 'leaderboard', 'events', 'pomodoro', 'run'].includes(startView) ? startView : 'session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
         // ── Push menu (drawer) ──
         const drawerW = ref(Math.min(280, Math.round(window.innerWidth * 0.8)));
         const drawerX = ref(0);        // px the shell is pushed right
@@ -3189,7 +3237,7 @@
         function setTheme(theme) { appearance.value = setAppearance({ theme }); }
         function setAccent(accent) { appearance.value = setAppearance({ accent }); }
 
-        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', leaderboard: 'Leaderboard', events: 'Events', settings: 'Settings', backup: 'Backup' }[view.value]));
+        const viewLabel = computed(() => ({ session: 'Session', setup: 'Programme', analytics: 'Progress', music: 'Music', chat: 'Chat', leaderboard: 'Leaderboard', events: 'Events', pomodoro: 'Pomodoro', run: 'Run', settings: 'Settings', backup: 'Backup' }[view.value]));
 
         return { shellReady, view, chatUnread, menuOpen, drawerW, drawerX, drawerAnim, shellStyle, scrimStyle, onShellSettled, openMenu, closeMenu, toggleMenu, program, templates, appState, loading, navigate, onRefresh, onSessionDone, onSetupSaved, onGoSetup, viewLabel, appearance, accents: ACCENTS, setTheme, setAccent, showWelcome, showDaily };
       },
@@ -3229,6 +3277,12 @@
             </button>
             <button :class="['menu-item', view==='events' ? 'active':'']" @click="navigate('events')">
               <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg> Events
+            </button>
+            <button :class="['menu-item', view==='pomodoro' ? 'active':'']" @click="navigate('pomodoro')">
+              <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5M12 2.5V5"/></svg> Pomodoro
+            </button>
+            <button :class="['menu-item', view==='run' ? 'active':'']" @click="navigate('run')">
+              <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="19" r="2.5"/><path d="M6 16.5c0-4 4-3.5 6-6s5-2 6-5.5" stroke-dasharray="3 3"/><path d="M18 2.5v4M15.5 4.5h5"/></svg> Run
             </button>
             <button :class="['menu-item', view==='settings' ? 'active':'']" @click="navigate('settings')">
               <svg class="menu-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/></svg> Settings
@@ -3296,6 +3350,12 @@
           </div>
           <div v-else-if="view==='events'" key="events" class="main-content">
             <EventsView @go-backup="navigate('backup')" />
+          </div>
+          <div v-else-if="view==='pomodoro'" key="pomodoro" class="main-content">
+            <PomodoroView />
+          </div>
+          <div v-else-if="view==='run'" key="run" class="main-content">
+            <RunView @go-backup="navigate('backup')" />
           </div>
           <div v-else-if="view==='settings'" key="settings" class="main-content">
             <SettingsView @go-backup="navigate('backup')" @replay-welcome="showWelcome = true" />
