@@ -8,8 +8,9 @@
 // be unshared at any time, which deletes the summary from Supabase
 // (table gymus_shared_runs, see supabase/runs.sql).
 //
-// The map is Leaflet + OpenStreetMap tiles, loaded on first open so the rest
-// of the app stays light. Attribution is Leaflet's own control, kept visible.
+// The map is Leaflet + Esri's soft gray canvas basemap (light/dark pair
+// following the app theme), loaded on first open so the rest of the app
+// stays light. Attribution is Leaflet's own control, kept visible.
 //
 // Note on Apple Health: a web app cannot read HealthKit. Runs recorded on an
 // iPhone/Watch can be brought in as a GPX file instead ("Import GPX").
@@ -106,7 +107,8 @@ export const RunView = {
     const busy = ref(false);
     const replaying = ref(false);
 
-    let map = null, line = null, marker = null, replayMarker = null;
+    let map = null, tiles = null, labels = null, line = null, casing = null, marker = null, replayMarker = null;
+    let themeObserver = null;
     let watchId = null, ticker = 0, replayTimer = 0;
     let points = [];
     let startedAt = null, accumulated = 0, segmentStart = 0;
@@ -119,18 +121,36 @@ export const RunView = {
         .getPropertyValue('--accent-dark').trim() || '#5C7A54';
     }
 
+    // Soft gray canvas basemap that follows the app theme (appearance.js
+    // sets data-theme on <html>): Esri World Light/Dark Gray, base + labels.
+    // (CARTO's basemaps were the first choice but now need an API key.)
+    const tileUrls = () => {
+      const tone = document.documentElement.dataset.theme === 'dark' ? 'Dark' : 'Light';
+      const base = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${tone}_Gray_`;
+      return [base + 'Base/MapServer/tile/{z}/{y}/{x}', base + 'Reference/MapServer/tile/{z}/{y}/{x}'];
+    };
+
     async function initMap() {
       try {
         const L = await loadLeaflet();
         await nextTick();
         if (map) { map.invalidateSize(); return; }
         map = L.map('run-map', { zoomControl: false });
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-          maxZoom: 19,
-          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        const [baseUrl, labelUrl] = tileUrls();
+        tiles = L.tileLayer(baseUrl, {
+          maxZoom: 18, maxNativeZoom: 16,
+          attribution: 'Tiles &copy; <a href="https://www.esri.com">Esri</a> &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors',
         }).addTo(map);
+        labels = L.tileLayer(labelUrl, { maxZoom: 18, maxNativeZoom: 16 }).addTo(map);
+        themeObserver = new MutationObserver(() => {
+          const [b, l] = tileUrls();
+          tiles?.setUrl(b); labels?.setUrl(l);
+        });
+        themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
         map.setView([51.1, 10.4], 6);
-        line = L.polyline([], { color: accent(), weight: 5 }).addTo(map);
+        // White casing under the route so it stays readable on the pale tiles
+        casing = L.polyline([], { color: '#fff', weight: 9, opacity: 0.85, lineJoin: 'round', lineCap: 'round' }).addTo(map);
+        line = L.polyline([], { color: accent(), weight: 5, lineJoin: 'round', lineCap: 'round' }).addTo(map);
       } catch (err) {
         error.value = err.message;
       }
@@ -139,6 +159,7 @@ export const RunView = {
     function drawRoute(pts, fit = false) {
       if (!map || !window.L) return;
       const latlngs = pts.map(p => [p.lat, p.lng]);
+      casing?.setLatLngs(latlngs);
       line.setLatLngs(latlngs);
       if (latlngs.length) {
         if (!marker) marker = L.circleMarker(latlngs[latlngs.length - 1],
@@ -320,6 +341,7 @@ export const RunView = {
       clearInterval(ticker);
       clearInterval(replayTimer);
       if (watchId !== null) navigator.geolocation?.clearWatch(watchId);
+      themeObserver?.disconnect();
       map?.remove();
     });
 
