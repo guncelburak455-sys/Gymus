@@ -19,6 +19,7 @@
       document.documentElement.dataset.theme = theme;
       document.documentElement.dataset.accent = saved.accent || 'sage';
       document.documentElement.style.colorScheme = theme;
+      document.documentElement.style.background = theme === 'dark' ? '#171512' : '#FAF9F6';
       document.querySelector('meta[name="theme-color"]')
         .setAttribute('content', theme === 'dark' ? '#171512' : '#FAF9F6');
     } catch (e) { /* defaults are fine */ }
@@ -3038,7 +3039,9 @@
       setup() {
         // A chat-notification tap lands on ./?view=chat
         const startView = new URLSearchParams(location.search).get('view');
-        const view = ref(['chat', 'leaderboard', 'events', 'pomodoro', 'run'].includes(startView) ? startView : 'session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
+        const savedView = (() => { try { return localStorage.getItem('gymus-last-view'); } catch { return null; } })();
+        const view = ref(['chat', 'leaderboard', 'events', 'pomodoro', 'run'].includes(startView) ? startView
+          : ['session', 'setup', 'analytics', 'music', 'chat', 'leaderboard', 'settings', 'events', 'pomodoro', 'run', 'backup'].includes(savedView) ? savedView : 'session');   // 'session' | 'setup' | 'analytics' | 'music' | 'chat' | 'leaderboard' | 'backup'
         // ── Push menu (drawer) ──
         const drawerW = ref(Math.min(280, Math.round(window.innerWidth * 0.8)));
         const drawerX = ref(0);        // px the shell is pushed right
@@ -3219,7 +3222,7 @@
 
         // Reload from DB on every navigation: views mutate appState (e.g. starting a
         // session) without telling App, so props would otherwise be stale on remount.
-        async function navigate(v) { closeMenu(); await loadData(); view.value = v; if (v === 'chat') chatUnread.value = 0; }
+        async function navigate(v) { closeMenu(); await loadData(); view.value = v; try { localStorage.setItem('gymus-last-view', v); } catch { /* ignore */ } if (v === 'chat') chatUnread.value = 0; }
 
         async function onRefresh() { await loadData(); }
         async function onSessionDone() {

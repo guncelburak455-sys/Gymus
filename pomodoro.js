@@ -6,7 +6,7 @@
 // state is kept in localStorage so leaving the view (or closing the app)
 // does not lose it; a phase that ended meanwhile is completed on return.
 
-import { addPomodoro, pomodorosForDay } from './db.js';
+import { addPomodoro, pomodorosForDay, deletePomodoro } from './db.js';
 
 const { ref, computed, onMounted, onUnmounted } = Vue;
 
@@ -38,6 +38,18 @@ function beep() {
   try { navigator.vibrate?.([200, 100, 200]); } catch { /* iOS has no vibrate */ }
 }
 
+async function notifyPhaseEnd(title, body) {
+  try {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    const reg = await navigator.serviceWorker?.ready;
+    if (reg?.showNotification) {
+      await reg.showNotification(title, { body, tag: 'gymus-pomodoro', renotify: true, icon: 'icon-192.png' });
+    } else {
+      new Notification(title, { body, tag: 'gymus-pomodoro' });
+    }
+  } catch { /* notification is a nicety, never an error */ }
+}
+
 export const PomodoroView = {
   setup() {
     const phase = ref('work');            // 'work' | 'break' | 'long'
@@ -49,6 +61,7 @@ export const PomodoroView = {
     const note = ref('');                  // e.g. the switch-subject reminder
     let endAt = 0;                         // epoch ms while running
     let ticker = 0;
+    let completing = false;
 
     try {
       const saved = JSON.parse(localStorage.getItem(SUBJECTS_KEY) || '[]');
@@ -86,6 +99,9 @@ export const PomodoroView = {
     }
 
     async function completePhase() {
+      if (completing) return;
+      completing = true;
+      running.value = false; // next phase starts only when the user taps Start
       beep();
       if (phase.value === 'work') {
         await addPomodoro({ day: dayKey(), subject: subject.value.trim() || 'Focus', completedAt: new Date().toISOString() });
@@ -95,13 +111,16 @@ export const PomodoroView = {
         note.value = n % 4 === 0
           ? `${n} done — long break. Time to switch subject after it.`
           : `${n} of ${GOAL} done. Short break.`;
+        notifyPhaseEnd('Pomodoro done 🍅', `${n} of ${GOAL} today. Tap Start when you want your ${phase.value === 'long' ? 'long ' : ''}break.`);
       } else {
         phase.value = 'work';
         note.value = 'Break over — back to it.';
+        notifyPhaseEnd('Break over 💪', 'Tap Start for the next pomodoro.');
       }
       remaining.value = DURATIONS[phase.value];
-      endAt = Date.now() + remaining.value * 1000;
+      endAt = 0;
       persist();
+      completing = false;
     }
 
     function tick() {
@@ -111,6 +130,9 @@ export const PomodoroView = {
     }
 
     function start() {
+      try {
+        if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission();
+      } catch { /* ignore */ }
       const clean = subject.value.trim();
       if (clean && !subjects.value.includes(clean)) {
         subjects.value.push(clean);
@@ -129,6 +151,14 @@ export const PomodoroView = {
       remaining.value = Math.max(0, (endAt - Date.now()) / 1000);
       running.value = false;
       persist();
+    }
+
+    async function undoLast() {
+      const last = today.value[today.value.length - 1];
+      if (!last) return;
+      await deletePomodoro(last.id);
+      await loadToday();
+      note.value = 'Last pomodoro removed.';
     }
 
     function reset() {
@@ -164,7 +194,7 @@ export const PomodoroView = {
     return {
       phase, running, subject, subjects, note, todayCount, goalPct,
       phaseLabel, clock, ringPct, bySubject, GOAL,
-      start, pause, reset,
+      start, pause, reset, undoLast,
     };
   },
   template: `
@@ -199,6 +229,7 @@ export const PomodoroView = {
 
       <div class="flex gap-2">
         <button class="btn btn-ghost" @click="reset">Reset</button>
+        <button v-if="todayCount" class="btn btn-ghost" @click="undoLast">Undo last</button>
         <button v-if="!running" class="btn btn-accent" @click="start">Start</button>
         <button v-else class="btn btn-primary" @click="pause">Pause</button>
       </div>

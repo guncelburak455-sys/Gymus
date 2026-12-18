@@ -121,6 +121,7 @@ async function applySnapshot(data) {
 
 // ── Pomodoros ────────────────────────────────────────────────────────────────
 async function addPomodoro(p) { return db.pomodoros.add(plain(p)); }
+async function deletePomodoro(id) { return db.pomodoros.delete(id); }
 async function pomodorosForDay(day) {
   return db.pomodoros.where('day').equals(day).sortBy('completedAt');
 }
@@ -133,7 +134,7 @@ async function deleteRun(id) { return db.runs.delete(id); }
 
 export {
   db, initDB,
-  addPomodoro, pomodorosForDay,
+  addPomodoro, pomodorosForDay, deletePomodoro,
   addRun, getRuns, updateRun, deleteRun,
   getAppState, patchAppState,
   getActiveProgram, saveProgram, deleteActiveProgram,
