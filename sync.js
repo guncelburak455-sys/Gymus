@@ -1183,3 +1183,27 @@ export async function unshareRunSummary(id) {
     .delete().eq('id', id).eq('user_id', user.id);
   if (error) throw new Error(sharedRunError(error, 'Could not unshare the run.'));
 }
+
+// ── Pomodoro end push ────────────────────────────────────────────────────────
+// The phone suspends the app in the background, so the end-of-phase
+// notification is scheduled on the server: pg_cron asks gymus-push every
+// minute for due timers and it pushes to the user's subscribed devices.
+export async function schedulePomodoroPush({ phase, endAt, subject }) {
+  try {
+    const supabase = await getClient();
+    if (!supabase) return;
+    await supabase.functions.invoke('gymus-push', {
+      body: { action: 'schedule-pomodoro', phase, endAt, subject },
+    });
+  } catch { /* local notification still fires if the app is open */ }
+}
+
+export async function cancelPomodoroPush() {
+  try {
+    const supabase = await getClient();
+    if (!supabase) return;
+    await supabase.functions.invoke('gymus-push', {
+      body: { action: 'cancel-pomodoro' },
+    });
+  } catch { /* ignore */ }
+}

@@ -7,6 +7,7 @@
 // does not lose it; a phase that ended meanwhile is completed on return.
 
 import { addPomodoro, pomodorosForDay, deletePomodoro } from './db.js';
+import { schedulePomodoroPush, cancelPomodoroPush, enablePushNotifications, getPushState } from './sync.js';
 
 const { ref, computed, onMounted, onUnmounted } = Vue;
 
@@ -145,12 +146,21 @@ export const PomodoroView = {
       endAt = Date.now() + remaining.value * 1000;
       note.value = '';
       persist();
+      // Make sure this device can receive the server push at phase end,
+      // then schedule it (works with the app closed / phone locked).
+      (async () => {
+        try {
+          if (await getPushState() === 'off') await enablePushNotifications();
+        } catch { /* not signed in or denied: local beep still works */ }
+        schedulePomodoroPush({ phase: phase.value, endAt, subject: subject.value });
+      })();
     }
 
     function pause() {
       remaining.value = Math.max(0, (endAt - Date.now()) / 1000);
       running.value = false;
       persist();
+      cancelPomodoroPush();
     }
 
     async function undoLast() {
@@ -167,6 +177,7 @@ export const PomodoroView = {
       remaining.value = DURATIONS.work;
       note.value = '';
       persist();
+      cancelPomodoroPush();
     }
 
     onMounted(async () => {

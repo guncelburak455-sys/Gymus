@@ -95,8 +95,38 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
 
-  let body: { action?: string; messageId?: string; minutes?: number };
+  let body: { action?: string; messageId?: string; minutes?: number; phase?: string; endAt?: number; subject?: string };
   try { body = await req.json(); } catch { return json({ error: 'Bad JSON' }, 400); }
+
+  if (body.action === 'pomodoro-due') {
+    const { data: config } = await service.from('gymus_push_config')
+      .select('reminder_secret').eq('id', 1).maybeSingle();
+    const secret = req.headers.get('x-reminder-secret') || '';
+    if (!config?.reminder_secret || secret !== config.reminder_secret) {
+      return json({ error: 'Not allowed.' }, 403);
+    }
+    const { data: timers } = await service.from('gymus_pomodoro_timers')
+      .select('user_id, phase, subject')
+      .lte('end_at', new Date().toISOString());
+    let sent = 0;
+    for (const t of timers || []) {
+      // Delete first so a timer can never notify twice.
+      const { error: delError } = await service.from('gymus_pomodoro_timers')
+        .delete().eq('user_id', t.user_id);
+      if (delError) continue;
+      const { data: subs } = await service.from('gymus_push_subscriptions')
+        .select('endpoint, p256dh, auth').eq('user_id', t.user_id);
+      const isWork = t.phase === 'work';
+      sent += await sendPush(subs || [], {
+        title: isWork ? 'Pomodoro done 🍅' : 'Break over 💪',
+        body: isWork
+          ? `${t.subject || 'Focus'} finished. Tap Start when you want your break.`
+          : 'Tap Start for the next pomodoro.',
+        url: './?view=pomodoro',
+      });
+    }
+    return json({ sent });
+  }
 
   if (body.action === 'reminders') {
     const { data: config } = await service.from('gymus_push_config')
@@ -136,6 +166,26 @@ Deno.serve(async (req) => {
   });
   const { data: { user } } = await asUser.auth.getUser();
   if (!user) return json({ error: 'Sign in first.' }, 401);
+
+  if (body.action === 'schedule-pomodoro') {
+    const phase = ['work', 'break', 'long'].includes(body.phase || '') ? body.phase : 'work';
+    const endAt = Number(body.endAt);
+    if (!endAt || endAt < Date.now() - 60000 || endAt > Date.now() + 2 * 60 * 60 * 1000) {
+      return json({ error: 'Bad end time.' }, 400);
+    }
+    const { error } = await service.from('gymus_pomodoro_timers').upsert({
+      user_id: user.id, phase,
+      subject: String(body.subject || '').slice(0, 80),
+      end_at: new Date(endAt).toISOString(),
+    });
+    if (error) return json({ error: 'Could not schedule.' }, 500);
+    return json({ ok: true });
+  }
+
+  if (body.action === 'cancel-pomodoro') {
+    await service.from('gymus_pomodoro_timers').delete().eq('user_id', user.id);
+    return json({ ok: true });
+  }
 
   if (body.action === 'public-key') {
     const keys = await ensureKeys();
