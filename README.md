@@ -176,3 +176,9 @@ If the app is closed mid-workout and reopened more than an hour later, that gap 
 ## Releasing an update
 
 Assets are served cache-first. After changing any file, bump `CACHE_NAME` in `service-worker.js` (for example `gym-v0.8.3` → `gym-v0.8.4`) so installed copies pick up the new version.
+
+## Credits
+
+- Exercise names, muscles and equipment: [free-exercise-db](https://github.com/yuhonas/free-exercise-db), public domain (The Unlicense).
+- Exercise drawings in `img/exercises/`: [Everkinetic](https://github.com/everkinetic/data), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), cropped, resized and recoloured (see `img/exercises/LICENSE.md`).
+- Body map in `body-map.js`: path data from [react-native-body-highlighter](https://www.npmjs.com/package/react-native-body-highlighter), MIT License.

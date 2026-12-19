@@ -10,6 +10,7 @@ const ASSET_URLS = [
   'setup.js',
   'exercise-picker.js',
   'exercise-library.js',
+  'body-map.js',
   'session.js',
   'analytics.js',
   'music.js',

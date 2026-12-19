@@ -1651,12 +1651,15 @@
     .exp-list { display: flex; flex-direction: column; gap: 6px; }
     .exp-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 6px 10px; border: 1.5px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-card); text-align: center; color: var(--text-primary); -webkit-tap-highlight-color: transparent; transition: border-color 120ms, background 120ms; }
     .exp-tile:active { background: var(--bg-card-alt); }
-    .exp-tile .body-fig { width: 62px; height: 76px; }
+    .exp-grid--ex { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .exp-grid--groups { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+    .exp-tile .body-fig { width: 100%; height: 128px; }
+    .exp-grid--ex .exp-tile .body-fig, .exp-grid--ex .ex-img { width: 100%; height: 104px; }
     .exp-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
     .exp-name { font-size: 13px; font-weight: 600; line-height: 1.25; overflow-wrap: break-word; hyphens: auto; }
     .exp-sub { font-size: 11.5px; color: var(--text-secondary); }
     .exp-list .exp-tile { flex-direction: row; align-items: center; gap: 12px; padding: 6px 12px 6px 6px; text-align: left; }
-    .exp-list .exp-tile .body-fig { width: 38px; height: 46px; flex-shrink: 0; }
+    .exp-list .exp-tile .body-fig, .exp-list .ex-img { width: 64px; height: 56px; flex-shrink: 0; }
     .exp-list .exp-name { font-size: 15px; }
     .exp-list .exp-text { flex: 1; }
     .exp-tile.is-picked { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-card)); }
@@ -1666,14 +1669,26 @@
     .exp-custom { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-bottom: 8px; padding: 0 12px; border: 1.5px dashed var(--border-strong); border-radius: var(--radius-sm); font-size: 15px; font-weight: 600; color: var(--accent-dark); text-align: left; }
     .exp-custom.is-picked { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bg-card)); }
     .exp-custom-ic { display: flex; }
+    .exp-credit { margin: 16px 4px 0; font-size: 11.5px; line-height: 1.4; color: var(--text-secondary); text-align: center; }
+    .exp-credit a { color: inherit; text-decoration: underline; }
     .exp-empty { text-align: center; color: var(--text-secondary); font-size: var(--fs-small); padding: 24px 12px; }
     .exp-foot { padding: 10px 0 max(14px, env(safe-area-inset-bottom)); border-top: 1px solid var(--border); }
-    .body-fig { display: block; }
-    .body-fig .bf-base { fill: color-mix(in srgb, var(--text-secondary) 22%, var(--bg-card)); stroke: color-mix(in srgb, var(--text-secondary) 22%, var(--bg-card)); }
-    .body-fig .bf-p { fill: var(--accent); stroke: var(--accent); }
-    .body-fig .bf-s { fill: color-mix(in srgb, var(--accent) 38%, var(--bg-card)); stroke: color-mix(in srgb, var(--accent) 38%, var(--bg-card)); }
-    .body-fig path, .body-fig circle { stroke: none; }
-    .body-fig .bf-limb { stroke-linecap: round; }
+    .body-fig { display: flex; justify-content: center; gap: 2px; }
+    .body-fig svg { height: 100%; width: auto; max-width: 50%; display: block; margin: 0 -4px; }
+    .body-fig path { stroke: var(--bg-card); stroke-width: 3; }
+    .body-fig .bf-base { fill: color-mix(in srgb, var(--text-secondary) 34%, var(--bg-card)); }
+    .body-fig .bf-skin { fill: color-mix(in srgb, var(--text-secondary) 16%, var(--bg-card)); }
+    .body-fig .bf-p { fill: var(--accent); }
+    .body-fig .bf-s { fill: color-mix(in srgb, var(--accent) 42%, var(--bg-card)); }
+    .ex-img { position: relative; display: block; }
+    .ex-img-f { position: absolute; inset: 0; background: var(--text-primary);
+      -webkit-mask: var(--src) center / contain no-repeat; mask: var(--src) center / contain no-repeat; }
+    /* Start and end position take turns, so the movement reads at a glance */
+    .ex-img-f:first-child { animation: ex-img-a 3.2s ease-in-out infinite; }
+    .ex-img-2 { opacity: 0; animation: ex-img-b 3.2s ease-in-out infinite; }
+    @keyframes ex-img-a { 0%, 38% { opacity: 1; } 50%, 88% { opacity: 0; } 100% { opacity: 1; } }
+    @keyframes ex-img-b { 0%, 38% { opacity: 0; } 50%, 88% { opacity: 1; } 100% { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .ex-img-2 { display: none; } .ex-img-f:first-child { animation: none; } }
 
     /* Plain text action for rare or destructive things (Delete this session) */
     .text-action { display: block; width: 100%; min-height: 44px; background: none; border: 0; font: inherit; font-size: var(--fs-small); font-weight: 600; text-align: center; cursor: pointer; }

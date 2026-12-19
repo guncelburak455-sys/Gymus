@@ -1,6 +1,7 @@
 // exercise-picker.js — pick exercises from the built-in library by muscle group or by name
 
 import { EXERCISES } from './exercise-library.js';
+import { BODY_FRONT, BODY_BACK } from './body-map.js';
 
 const { ref, computed, watch, nextTick, onMounted, onUnmounted } = Vue;
 
@@ -63,8 +64,8 @@ const LIB = EXERCISES.map((ex, i) => {
     pop: POP_RANK.has(ex.n) ? POP_RANK.get(ex.n) : Infinity };
 });
 
-// Group order: staples first, then the rest alphabetically
-const byPopularity = (a, b) => (a.pop - b.pop) || a.key.localeCompare(b.key);
+// Group order: staples first, then those with a drawing, then the rest alphabetically
+const byPopularity = (a, b) => (a.pop - b.pop) || (!!b.img - !!a.img) || a.key.localeCompare(b.key);
 
 // Every typed word must appear in the name (or the equipment); names that start
 // with the query come first, then names with a word starting with it.
@@ -84,98 +85,63 @@ export function searchExercises(query, list = LIB) {
     if (!ok) continue;
     if (ex.key.startsWith(q)) score += 10;
     if (ex.pop !== Infinity) score += 3;
+    if (ex.img) score += 1;
     scored.push({ ex, score });
   }
   scored.sort((a, b) => b.score - a.score || a.ex.key.length - b.ex.key.length || a.ex.key.localeCompare(b.ex.key));
   return scored.map(s => s.ex);
 }
 
-// ── Body figure: a small drawn body with the worked muscles filled in ───────
-// Original artwork (plain SVG shapes). Front view for front muscles, back view
-// for back muscles; primary muscles in the accent colour, secondary ones paler.
-const BACK_MUSCLES = ['lats', 'midback', 'lowerback', 'traps', 'triceps', 'glutes', 'hamstrings'];
-
-// Shapes are drawn for the figure's left side and mirrored, unless `mid` (on the centre line).
-// l: a round-ended limb segment [x1, y1, x2, y2, width]; c: a circle [cx, cy, r]; d: a path.
-const BASE = [
-  { c: [50, 10, 7.5], mid: true },
-  { d: 'M45.5 15h9v9h-9z', mid: true },
-  { d: 'M36 23Q50 20 64 23L62.5 46Q60 58 61.5 70H38.5Q40 58 37.5 46Z', mid: true },
-  { l: [33.5, 27, 28.5, 48, 8.5] }, { l: [28.5, 48, 25.5, 68, 6.5] }, { c: [25, 72.5, 3.2] },
-  { l: [44.5, 71, 43.5, 96, 11.5] }, { l: [43.5, 97, 43.5, 116, 8] }, { d: 'M38 116h9v3.5h-9z' },
-];
-const MUSCLES = {
+// ── Body figure: front and back views with the worked muscles filled in ─────
+// Anatomy outline from body-map.js (MIT). Primary muscles in the accent colour,
+// secondary ones paler. Our muscle keys → the map's regions, per view.
+const REGIONS = {
   front: {
-    neck:      [{ d: 'M46 17.5h8v6h-8z', mid: true }],
-    shoulders: [{ c: [35, 27.5, 5.6] }],
-    chest:     [{ d: 'M40.5 26.5Q47 25.5 49.3 27.5V39Q44 41.5 39.5 37.5Z' }],
-    abs:       [{ d: 'M43.5 42h13v18q0 4-3 5h-7q-3-1-3-5z', mid: true }],
-    biceps:    [{ l: [32, 32, 29.5, 45, 6] }],
-    forearms:  [{ l: [28, 51, 26, 64, 5] }],
-    abductors: [{ l: [40, 68.5, 40.3, 77, 3.4] }],
-    adductors: [{ l: [48, 74, 47.5, 85, 3.4] }],
-    quads:     [{ l: [44, 75, 43.6, 92, 8.5] }],
-    calves:    [{ l: [43.5, 101, 43.5, 112, 5] }],
+    chest: ['chest'], shoulders: ['deltoids'], biceps: ['biceps'], triceps: ['triceps'], forearms: ['forearm'],
+    abs: ['abs', 'obliques'], quads: ['quadriceps'], adductors: ['adductors'], calves: ['calves', 'tibialis'],
+    neck: ['neck'], traps: ['trapezius'],
   },
   back: {
-    neck:      [{ d: 'M46 17.5h8v4h-8z', mid: true }],
-    traps:     [{ d: 'M45 20.5h10l8.5 5L50 36 36.5 25.5Z', mid: true }],
-    shoulders: [{ c: [35, 27.5, 5.6] }],
-    lats:      [{ d: 'M38.5 31L47 39.5 45.5 56Q41 52 39.5 45Z' }],
-    midback:   [{ d: 'M47.5 38.5L50 36.5 52.5 38.5V51h-5z', mid: true }],
-    lowerback: [{ d: 'M44.5 55h11v8q0 3-3 3h-5q-3 0-3-3z', mid: true }],
-    triceps:   [{ l: [32, 32, 29.5, 45, 6] }],
-    forearms:  [{ l: [28, 51, 26, 64, 5] }],
-    glutes:    [{ c: [44.5, 72.5, 5.8] }],
-    abductors: [{ l: [39.5, 68, 39.8, 75, 3.4] }],
-    adductors: [{ l: [48.3, 77, 47.8, 86, 3] }],
-    hamstrings:[{ l: [44, 81, 43.6, 94, 8.5] }],
-    calves:    [{ l: [43.5, 99.5, 43.5, 112, 6.5] }],
+    lats: ['upper-back'], midback: ['upper-back'], lowerback: ['lower-back'], traps: ['trapezius'], shoulders: ['deltoids'],
+    triceps: ['triceps'], forearms: ['forearm'], glutes: ['gluteal'], abductors: ['gluteal'], hamstrings: ['hamstring'],
+    calves: ['calves'], adductors: ['adductors'], neck: ['neck'],
   }
 };
-const CARDIO_PATH = 'M50 98C30 84 14 70 14 52c0-11 8-19 18-19 7 0 13 4 18 10 5-6 11-10 18-10 10 0 18 8 18 19 0 18-16 32-36 46z';
+const SKIN = new Set(['head', 'hair', 'hands', 'feet', 'ankles', 'knees']);
 
-// One shape object → the SVG elements for it, mirrored to the right side unless `mid`
-function expand(sh, cls) {
-  const out = [];
-  const add = (mirror) => {
-    const m = x => mirror ? 100 - x : x;
-    if (sh.c) out.push({ tag: 'circle', attrs: { cx: m(sh.c[0]), cy: sh.c[1], r: sh.c[2] }, cls });
-    else if (sh.l) out.push({ tag: 'line', attrs: { x1: m(sh.l[0]), y1: sh.l[1], x2: m(sh.l[2]), y2: sh.l[3], 'stroke-width': sh.l[4] }, cls: cls + ' bf-limb' });
-    else out.push({ tag: 'path', attrs: { d: sh.d, transform: mirror ? 'matrix(-1 0 0 1 100 0)' : null }, cls });
-  };
-  add(false);
-  if (!sh.mid) add(true);
-  return out;
+function bodyParts(list, view, primary, secondary) {
+  const p = new Set(primary.flatMap(m => REGIONS[view][m] || []));
+  const s = new Set(secondary.flatMap(m => REGIONS[view][m] || []));
+  return list.flatMap(part => part.d.map(d => ({
+    d, cls: p.has(part.slug) ? 'bf-p' : s.has(part.slug) ? 'bf-s' : SKIN.has(part.slug) ? 'bf-skin' : 'bf-base'
+  })));
 }
-const BASE_ELS = BASE.flatMap(sh => expand(sh, 'bf-base'));
 
 export const BodyFigure = {
-  props: { primary: { type: Array, default: () => [] }, secondary: { type: Array, default: () => [] }, cardio: Boolean },
+  props: { primary: { type: Array, default: () => [] }, secondary: { type: Array, default: () => [] } },
   setup(props) {
-    const view = computed(() => {
-      const p = props.primary;
-      if (!p.length) return 'front';
-      const back = p.filter(m => BACK_MUSCLES.includes(m)).length;
-      return back * 2 >= p.length ? 'back' : 'front';
-    });
-    const els = computed(() => {
-      const out = [...BASE_ELS];
-      const shapes = MUSCLES[view.value];
-      // Secondary first so primary sits on top
-      for (const [list, cls] of [[props.secondary, 'bf-s'], [props.primary, 'bf-p']])
-        for (const m of list) for (const sh of (shapes[m] || [])) out.push(...expand(sh, cls));
-      return out;
-    });
-    return { els, CARDIO_PATH };
+    const front = computed(() => bodyParts(BODY_FRONT, 'front', props.primary, props.secondary));
+    const back = computed(() => bodyParts(BODY_BACK, 'back', props.primary, props.secondary));
+    return { front, back };
   },
   template: `
-    <svg class="body-fig" viewBox="0 0 100 122" aria-hidden="true">
-      <path v-if="cardio" :d="CARDIO_PATH" class="bf-p" />
-      <template v-else>
-        <component v-for="(e, i) in els" :key="i" :is="e.tag" v-bind="e.attrs" :class="e.cls" />
-      </template>
-    </svg>
+    <span class="body-fig">
+      <svg viewBox="0 0 724 1448" aria-hidden="true"><path v-for="(p, i) in front" :key="i" :d="p.d" :class="p.cls" /></svg>
+      <svg viewBox="724 0 724 1448" aria-hidden="true"><path v-for="(p, i) in back" :key="i" :d="p.d" :class="p.cls" /></svg>
+    </span>
+  `
+};
+
+// ── Exercise drawing: start and end position, fading from one to the other ──
+// Drawings by Everkinetic (CC BY-SA 4.0). The image is used as a mask so the
+// lines take the theme's text colour in light and dark mode alike.
+export const ExerciseImage = {
+  props: { slug: String },
+  template: `
+    <span class="ex-img" aria-hidden="true">
+      <span class="ex-img-f" :style="{ '--src': 'url(img/exercises/' + slug + '-1.webp)' }"></span>
+      <span class="ex-img-f ex-img-2" :style="{ '--src': 'url(img/exercises/' + slug + '-2.webp)' }"></span>
+    </span>
   `
 };
 
@@ -194,7 +160,7 @@ const PAGE = 60; // tiles rendered at once; more appear as the list scrolls
 export const ExercisePicker = {
   props: { existing: { type: Array, default: () => [] } },
   emits: ['add', 'close'],
-  components: { BodyFigure },
+  components: { BodyFigure, ExerciseImage },
   setup(props, { emit }) {
     const query = ref('');
     const group = ref(null);
@@ -207,9 +173,9 @@ export const ExercisePicker = {
     watch(layout, v => localStorage.setItem('gymus.pickerLayout', v));
 
     const groupCards = computed(() => GROUPS.map(g => {
-      // Glutes & hips: the back view with the glutes filled reads better than three small spots
-      const primary = g.key === 'glutes' ? ['glutes'] : (g.muscles || []);
-      const secondary = g.key === 'stretch' ? ['chest', 'shoulders', 'abs', 'quads', 'calves'] : [];
+      const primary = g.muscles || [];
+      const secondary = g.key === 'stretch' ? ['chest', 'shoulders', 'abs', 'quads', 'hamstrings', 'calves', 'lowerback']
+        : g.key === 'cardio' ? ['quads', 'hamstrings', 'calves', 'glutes'] : [];
       return { ...g, count: LIB.filter(ex => inGroup(ex, g)).length, primary, secondary };
     }));
 
@@ -297,9 +263,9 @@ export const ExercisePicker = {
 
         <div ref="listEl" class="exp-body" @scroll.passive="onScroll">
           <!-- Muscle groups -->
-          <div v-if="showGroups" class="exp-grid">
+          <div v-if="showGroups" class="exp-grid exp-grid--groups">
             <button v-for="g in groupCards" :key="g.key" class="exp-tile" @click="openGroup(g)">
-              <BodyFigure :primary="g.primary" :secondary="g.secondary" :cardio="g.key === 'cardio'" />
+              <BodyFigure :primary="g.primary" :secondary="g.secondary" />
               <span class="exp-name">{{ g.label }}</span>
               <span class="exp-sub">{{ g.count }} exercises</span>
             </button>
@@ -308,11 +274,12 @@ export const ExercisePicker = {
           <template v-else>
             <p class="exp-count">{{ results.length }} {{ results.length === 1 ? 'exercise' : 'exercises' }}<template v-if="group && query.trim()"> in {{ group.label }}</template></p>
 
-            <div :class="layout === 'grid' ? 'exp-grid' : 'exp-list'">
+            <div :class="layout === 'grid' ? 'exp-grid exp-grid--ex' : 'exp-list'">
               <button v-for="ex in visible" :key="ex.i"
                 :class="['exp-tile', isPicked(ex) ? 'is-picked' : '', isExisting(ex) ? 'is-existing' : '']"
                 :aria-pressed="isPicked(ex)" :disabled="isExisting(ex)" @click="toggle(ex)">
-                <BodyFigure :primary="ex.m" :secondary="ex.s" :cardio="ex.c === 'c'" />
+                <ExerciseImage v-if="ex.img" :slug="ex.img" />
+                <BodyFigure v-else :primary="ex.m" :secondary="ex.s" />
                 <span class="exp-text">
                   <span class="exp-name">{{ ex.n }}</span>
                   <span class="exp-sub">{{ isExisting(ex) ? 'Already in session' : ex.eq }}</span>
@@ -326,6 +293,10 @@ export const ExercisePicker = {
               <span>Add “{{ custom }}” as your own exercise</span>
             </button>
 
+            <p v-if="results.some(ex => ex.img)" class="exp-credit">
+              Exercise drawings: <a href="https://github.com/everkinetic/data" target="_blank" rel="noopener">Everkinetic</a>,
+              <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>, resized and recoloured.
+            </p>
             <p v-if="!results.length && !custom" class="exp-empty">No exercises match “{{ query }}”.</p>
             <p v-else-if="!results.length" class="exp-empty">Nothing in the library matches. You can add it as your own exercise.</p>
           </template>
