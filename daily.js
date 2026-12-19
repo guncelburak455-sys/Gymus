@@ -1,9 +1,9 @@
 // daily.js — one-day video greeting. Shows once per device on its date only.
 
 const DAILY = {
-  date: '2026-12-14', // Europe/Berlin
-  embed: 'https://www.instagram.com/reel/DgqEcThBgd9/embed/',
-  key: 'gymus-daily-2026-12-14-DgqEcThBgd9',
+  date: '2026-12-19', // Europe/Berlin
+  embed: 'https://www.youtube-nocookie.com/embed/n7xmNemYEHA?autoplay=1&rel=0',
+  key: 'gymus-daily-2026-12-19-n7xmNemYEHA',
 };
 
 export function dailyVideoDue() {
