@@ -6,6 +6,7 @@ import {
   collectSnapshot, isValidSnapshot, applySnapshot
 } from './db.js';
 import { DrumPicker, vFooterSpace } from './components.js';
+import { ExercisePicker } from './exercise-picker.js';
 import {
   isSyncConfigured, hasStoredSyncSession, getSyncSession,
   signUpForSync, signInForSync, signOutOfSync, syncNow, readSyncMeta,
@@ -20,8 +21,8 @@ function genId() {
     (c ^ crypto.getRandomValues(new Uint8Array(1))[0] & 15 >> c / 4).toString(16));
 }
 
-function blankExercise() {
-  return { id: genId(), name: '', defaultSets: 3 };
+function blankExercise(name = '') {
+  return { id: genId(), name, defaultSets: 3 };
 }
 
 // ── Backup: export / restore ─────────────────────────────────────────────────
@@ -520,10 +521,11 @@ function useDragSort(listRef, selector, commit) {
 const SessionEditor = {
   props: { session: Object, index: Number, total: Number, reviewing: Boolean },
   emits: ['next', 'prev', 'update'],
-  components: { DrumPicker },
+  components: { DrumPicker, ExercisePicker },
   directives: { footerSpace: vFooterSpace },
   setup(props, { emit }) {
     const editingIdx = ref(null);
+    const picking = ref(false);
     const sessionName = ref(props.session.name || '');
 
     watch(() => props.session, (newSession) => {
@@ -534,9 +536,8 @@ const SessionEditor = {
       emit('update', { ...props.session, name: sessionName.value });
     }
 
-    function addExercise() {
-      const exercises = [...(props.session.exercises || [])];
-      exercises.push(blankExercise());
+    function addExercises(names) {
+      const exercises = [...(props.session.exercises || []), ...names.map(n => blankExercise(n))];
       emit('update', { ...props.session, name: sessionName.value, exercises });
     }
 
@@ -572,7 +573,7 @@ const SessionEditor = {
       emit('next');
     }
 
-    return { editingIdx, sessionName, addExercise, removeExercise, canNext, next, updateName, missing, listEl, exSort, ICON_PLUS, ICON_X, ICON_GRIP_LG };
+    return { editingIdx, picking, sessionName, addExercises, removeExercise, canNext, next, updateName, missing, listEl, exSort, ICON_PLUS, ICON_X, ICON_GRIP_LG };
   },
   template: `
     <div>
@@ -606,9 +607,11 @@ const SessionEditor = {
         </div>
       </div>
       </div>
-      <button class="add-slot" @click="addExercise">
+      <button class="add-slot" @click="picking = true">
         <span v-html="ICON_PLUS"></span> Add exercise
       </button>
+      <ExercisePicker v-if="picking" :existing="(session.exercises || []).map(e => e.name)"
+        @add="addExercises" @close="picking = false" />
 
       <div class="footer-bar-spacer" v-footer-space></div>
       <div class="footer-bar">
@@ -815,7 +818,7 @@ export const ConfigureCycleView = {
 export const EditProgrammeView = {
   props: { program: Object, templates: Array, activeTemplateId: { type: Number, default: null } },
   emits: ['deleted', 'refresh'],
-  components: { DrumPicker },
+  components: { DrumPicker, ExercisePicker },
   setup(props, { emit }) {
     const confirmDelete = ref(false);
     const editingTpl = ref(null);
@@ -829,7 +832,7 @@ export const EditProgrammeView = {
 
     // A new session goes to the end of the cycle
     function startNewTpl() {
-      editingTpl.value = { programId: props.program.id, sessionIndex: props.templates.length, name: '', exercises: [blankExercise()] };
+      editingTpl.value = { programId: props.program.id, sessionIndex: props.templates.length, name: '', exercises: [] };
       confirmDeleteTpl.value = false;
     }
 
@@ -912,8 +915,9 @@ export const EditProgrammeView = {
       emit('refresh');
     }
 
-    function addEx() {
-      editingTpl.value.exercises.push(blankExercise());
+    const picking = ref(false);
+    function addExs(names) {
+      editingTpl.value.exercises.push(...names.map(n => blankExercise(n)));
     }
 
     function removeEx(i) { editingTpl.value.exercises.splice(i, 1); }
@@ -994,7 +998,7 @@ export const EditProgrammeView = {
       finally { shareBusy.value = false; }
     }
 
-    return { confirmDelete, doDelete, editingTpl, startEditTpl, startNewTpl, saveTpl, addEx, removeEx, tplMissing,
+    return { confirmDelete, doDelete, editingTpl, startEditTpl, startNewTpl, saveTpl, picking, addExs, removeEx, tplMissing,
       renameAsk, answerRename, cancelRename, confirmDeleteTpl, deleteTpl, plural, ICON_PLUS, ICON_X,
       sharedRows, sharedUserId, shareBusy, shareError, shareMessage, confirmingImportId, canShare,
       doShareProgram, doImportProgram, doDeleteShared };
@@ -1087,7 +1091,9 @@ export const EditProgrammeView = {
             </div>
           </div>
         </div>
-        <button class="add-slot" @click="addEx"><span v-html="ICON_PLUS"></span> Add exercise</button>
+        <button class="add-slot" @click="picking = true"><span v-html="ICON_PLUS"></span> Add exercise</button>
+        <ExercisePicker v-if="picking" :existing="editingTpl.exercises.map(e => e.name)"
+          @add="addExs" @close="picking = false" />
         <p v-if="tplMissing" class="footer-hint mt-4" style="margin-bottom:0;">{{ tplMissing }}</p>
         <button class="btn btn-accent mt-3" :disabled="!!tplMissing" @click="saveTpl">{{ editingTpl.id ? 'Save changes' : 'Add session' }}</button>
 
